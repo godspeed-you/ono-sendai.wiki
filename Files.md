@@ -87,8 +87,10 @@ find file . | where size > 10MiB | sort size desc | take 10
 ```
 
 Its four options are honoured. `--name` takes a glob, `--depth` bounds the descent, `--kind`
-keeps one file kind, and `--follow-symlinks` walks through links (off by default, because it
-can cycle):
+keeps one file kind, and `--follow-symlinks` walks through links — off by default because a
+tree with links can cycle. Following, a directory is listed under *every* link that reaches it,
+and only a true cycle (a directory that is its own ancestor on the walk path) is cut: the link
+closing it is listed, nothing beneath it (ADR-0120):
 
 ```text
 local://~/tree > find file . --name "*.md" | select path

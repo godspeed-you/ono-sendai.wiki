@@ -103,9 +103,17 @@ local://~ > echo "[$FOO]"
 environment is the session's. `set` and `remove` with any other target — `set file`,
 `set service`, `remove user` — go to the registry like every other command.
 
-One rough edge: a variable set with `set env` reaches `$FOO` and child processes, but
-`get env FOO` in the same session answers nothing — `get env` reads the environment the shell
-started with. Read what you set through `$FOO` until that is fixed.
+`get env` answers from the session's live environment, and says where each variable came from:
+
+```text
+local://~ > set env FOO = bar; get env FOO | to json
+[{"exported":true,"name":"FOO","source":"shell","value":"bar"}]
+local://~ > get env HOME | select name source | to json
+[{"name":"HOME","source":"inherited"}]
+local://~ > set env FOO = bar; remove env FOO; get env FOO | count
+VALUE
+0
+```
 
 ## Sessions
 

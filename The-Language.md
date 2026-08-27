@@ -297,9 +297,9 @@ local://~ > echo ("a" + "b")
 ab
 ```
 
-**One sharp edge remains: a `let` inside a block is block-scoped.** `while $i < 3 { echo $i;
-let i = $i + 1 }` prints `0` forever, because the inner `let` never reaches the outer `$i`.
-Use `for x in [...]`; Ctrl-C works.
+**Scoping (ADR-0119):** `let` inside a block rebinds an enclosing binding of the same name —
+`let i = 0; while $i < 3 { let i = $i + 1 }; echo $i` prints `3` — while a name *first* bound
+inside a block stays local to it (`if true { let inner = 5 }; echo "[$inner]"` prints `[]`).
 
 ## How a name resolves
 

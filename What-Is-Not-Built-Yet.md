@@ -25,7 +25,10 @@ process`, `get job`, `set process`, `send signal`, `--tree`, `get config`/`set c
 command`, devices and the mount verbs, sessions and account mutations, links and hosts as
 objects, the whole KUANG/11 lifecycle, containers and packages. `scripts/release-check.sh` is
 green and the containerised acceptance suite passes 67 of 67 cases. The decisions are
-ADR-0068 … ADR-0117 in `docs/decisions/`.
+ADR-0068 … ADR-0117 in `docs/decisions/`. A follow-up (`implementation` at cc6f4ce,
+ADR-0118 … ADR-0120) fixed four defects the first verification pass of this wiki reported —
+piped forms of shell-answered commands, `get env` after `set env`, `watch` over an empty
+listing, `let` inside a block — and the `--follow-symlinks` walk; those are marked below.
 
 ## Language: the old table is empty
 
@@ -62,10 +65,19 @@ parameters need parentheses (`fn greet(name) { … }`), and `now()` is an expres
 command — `now()` alone at the prompt is a parse error, `echo (now())` and
 `where modified > now() - 7d` are the spellings.
 
-One sharp edge that is new knowledge rather than a regression: **`let` inside a block is
-block-scoped.** `let i = 0; while $i < 3 { echo $i; let i = $i + 1 }` prints `0` forever,
-and `if true { let i = 5 }; echo $i` prints nothing — the inner `let` shadows instead of
-assigning. Counters in a loop want a `for` over a list, or a pipeline.
+One scoping rule worth knowing (ADR-0119, fixed after the first verification pass): `let`
+inside a block **rebinds** an enclosing binding of the same name, and a name *first* bound
+inside a block stays local to it. Verified:
+
+```text
+local://~ > let i = 0; while $i < 3 { echo $i; let i = $i + 1 }; echo "end $i"
+0
+1
+2
+end 3
+local://~ > if true { let inner = 5 }; echo "[$inner]"
+[]
+```
 
 Still open on the language side (recorded on the board, not verified here beyond the parse
 error): `--name=value` in expression mode — `reduce $acc + @ --initial=10` is
@@ -105,6 +117,10 @@ Each item says what the binary does today. "Board" means the item is on `docs/ST
 - `explain remove file *.txt` lists the resolved paths (`1. remove file a.txt b.txt c.txt`) but
   no count of them (board).
 - `copy file --recursive --preserve` skips timestamps on directories (board).
+- `find file --follow-symlinks` lists a directory under *every* symlink that reaches it and
+  cuts only a true cycle — a directory that is its own ancestor on the walk path (ADR-0120,
+  fixed after the first verification pass; verified with two links to one directory, both
+  listed, and a `loop -> ..` link listed once with nothing beneath it).
 
 ### Processes and jobs
 
@@ -117,9 +133,11 @@ Each item says what the binary does today. "Board" means the item is on `docs/ST
 
 ### Identity and environment
 
-- **`set env` is not visible to `get env`.** `set env FOO = bar; printenv FOO` and
-  `echo $FOO` both say `bar`; `set env FOO = bar; get env FOO` answers nothing. The variable is
-  set and exported; the `env` provider does not see it in the same session.
+- `get env` answers from the session's live environment: a variable set with `set env`
+  shows up with `source: shell` (`inherited` for what the shell started with), and `remove env`
+  withdraws it (fixed after the first verification pass; verified with
+  `set env FOO = bar; get env FOO | to json` →
+  `[{"exported":true,"name":"FOO","source":"shell","value":"bar"}]`).
 - `add`/`remove`/`set user|group` run the shadow-utils tools by exit status. Only the
   unprivileged refusal is proven (see below).
 
@@ -159,13 +177,16 @@ Each item says what the binary does today. "Board" means the item is on `docs/ST
 - **`--agentless` is recorded, not served.** `link host x --agentless` sets `mode: agentless`
   and the summary line says *agentless requested — served by the agent until the fallback
   exists*; the far side still needs `ono`. The reduced provider set of spec §21.3 is not built.
-- **The piped forms of the link and host verbs are the one place the old message survives.**
-  `get link | remove link`, `get link | detach link`, `get link | set link …`,
-  `get link | rename link …`, `get host | connect host`, `get host | link host` answer
-  `Ono-Sendai-E0101 `ono.link.remove` is declared but this build implements nothing for it`
-  (exit 127). The head forms — `remove link testbox`, `detach link testbox`, `connect host
-  testbox` — all work. Same for `get plugin | verify plugin`, `get plugin | load plugin` and
-  `get assistant | ask assistant`.
+- **Piped forms (ADR-0118, fixed after the first verification pass).** `get link | remove
+  link`, `… | detach link`, `… | set link --transport local` and `… | rename link <new>` answer
+  one `ono.action-result/1` row per piped link; `get plugin | verify plugin` and `… | load
+  plugin` act per package. Commands that declare `input: null` — `connect host`, `link host`,
+  `test host`, `add link`, `install plugin`, `grant capability` — refuse a piped record with
+  `E0201 `connect host` takes nothing from the pipe: name the host — `connect host <name>``
+  before anything to their left runs. `get assistant | ask assistant "x"` keeps the head form's
+  `E0102 no loaded assistant answers` because no assistant runtime exists to receive the
+  context. The old "declared but this build implements nothing" message is gone from every
+  spelling tried.
 - `watch host` polls the host table; it does not probe reachability (board). `trace link`
   shows the negotiated providers (`offers -> linux.procfs …`), not the multiplexed streams.
 - The `EXECUTION CONTEXT` block `explain` prints inside a link is not in the structured
@@ -188,10 +209,11 @@ Each item says what the binary does today. "Board" means the item is on `docs/ST
 
 ### Containers
 
-- `get container` lists every container the engine knows, running or not; **`watch container
-  | take 1` never returns** on a machine with a running engine and no containers (verified
-  against docker: it hung past two minutes where every other `watch` target answers a
-  `snapshot` at once).
+- `get container` lists every container the engine knows, running or not. A `watch` over an
+  empty listing — `watch container | take 1` with an engine and no containers, `watch host …`
+  with no hosts — begins with one `snapshot` event whose object is `null`
+  (`{"container":null,"kind":"snapshot","source":"poll", …}`), so `take 1` returns (fixed after
+  the first verification pass; it used to wait forever).
 - `trace container` knows one edge — `image` — and needs a container to trace; `get image | take
   1 | trace container` prints the image node alone. Namespaces, cgroups, mounts, processes and
   sockets are not joined yet.
@@ -251,10 +273,7 @@ acts — all verified. What still differs:
 | `diff`: "Unchanged objects produce no row" | two fresh provider snapshots of the same object are reported `changed` |
 | a dotted path reads a field of the value | `select error.code` on a failed row yields the whole error |
 | `--agentless`: "Use the agentless mode of spec §21.3" | the mode is recorded; the agent answers |
-| `set env`: set in the current scope; `get env`: return environment values | `get env` does not see what `set env` set |
-| `watch`: a snapshot, then changes | `watch container` with an engine and no containers emits nothing, so `take 1` waits forever |
 | spec §31.64: contributions enter the registry | a loaded package's commands are absent from `get command` and `help` |
-| a declared command runs in any pipeline position | piped `remove/detach/set/rename link`, `connect/link host`, `verify/load plugin`, `ask assistant` answer E0101 "implements nothing" |
 | §33.5 field order | JSON keys are alphabetical |
 
 ## The good news

@@ -83,10 +83,13 @@ local://~ > watch process --every 1s | take 1 | to json --pretty
 A subscription always begins with `snapshot` events carrying the current state, so no consumer
 has to reconstruct the starting point.
 
-One consequence to know about: a listing that is *empty* at the start produces no snapshot
-event at all. `watch container | take 1` on a machine whose engine has no containers, and
-`watch host | take 1` with no hosts configured, wait for a change that may never come rather
-than answering — with a Ctrl-C as the only way out. Check `get container | count` first.
+An *empty* listing still begins with a snapshot — one event whose object is `null` — so a
+consumer always learns the starting point, even when it is nothing:
+
+```text
+local://~ > watch container | take 1 | to json
+[{"at":"2026-08-27T17:18:24.575562556Z","changed":null,"container":null,"kind":"snapshot","source":"poll"}]
+```
 
 ```text
 local://~ > watch process --every 1s | where kind == "changed" | take 1 | select kind changed | to json

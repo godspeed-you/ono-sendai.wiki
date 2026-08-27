@@ -7,11 +7,9 @@ actually runs it.
 
 That is the whole legend now. 170 commands are declared and **170 run** — every one answers
 with a real behaviour: a result, a structured usage error, a not-found, or a `failed` row of an
-`ono.action-result/1` stream. At the head of a pipeline none reports "declared but this build
-implements nothing for it" any more, and none is marked `planned` in the registry. (The one
-survivor: a handful of shell-answered verbs — `remove/detach/set/rename link`, `connect/link
-host`, `verify/load plugin`, `ask assistant` — still say it when their target arrives *piped*,
-as in `get link | remove link`; the head forms work.) What remains open is *depth*, not
+`ono.action-result/1` stream. None reports "declared but this build implements nothing for
+it" any more — at the head of a pipeline or piped (`get link | remove link` answers one row per
+link since ADR-0118) — and none is marked `planned` in the registry. What remains open is *depth*, not
 existence — a `trace container` that only knows the image edge, a `tail file` that polls — and
 that map lives in [What Is Not Built Yet](What-Is-Not-Built-Yet). The shell's own builtins are
 at the bottom of this page.

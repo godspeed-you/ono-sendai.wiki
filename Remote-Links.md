@@ -250,8 +250,11 @@ as *destructive*: an unintelligible claim is over-stated, never under-stated.
   already knows about the host.
 - **`trace link` shows the offered providers**, not the multiplexed streams the contract
   promises.
-- The piped forms `get link | remove link` and `get link | detach link` are not exercised by
-  the project's tests; use the name.
+- The piped forms work and answer one row per link (ADR-0118): `get link | remove link`,
+  `… | detach link`, `… | set link --transport local`, `… | rename link preprod`. Commands
+  that take nothing from the pipe — `connect host`, `link host`, `test host`, `add link` —
+  refuse a piped record before anything runs: `E0201 `connect host` takes nothing from the
+  pipe: name the host — `connect host <name>``.
 
 ## Recipes
 

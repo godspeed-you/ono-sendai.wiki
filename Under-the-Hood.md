@@ -13,7 +13,7 @@ v0.2.0 release, and `ono --version` prints `0.2.0` on both.
 | `docs/ono_sendai_shell_spec_v0.3_external_command_adapters.md` | an enhancement layered on it, for a later tranche |
 | `docs/spec/` | the machine-readable contracts: commands, schemas, verbs, targets, errors, capabilities, grammar |
 | `docs/reference/` | generated from `docs/spec/` — every command, verb, target, schema, error, capability |
-| `docs/decisions/` | 106 architecture decision records, ADR-0001 … ADR-0117 |
+| `docs/decisions/` | 109 architecture decision records, ADR-0001 … ADR-0120 |
 | `docs/ACCEPTANCE.md` | what "finished" means, in boxes a script can check |
 | `docs/STATE.md` | the work board, including the post-release backlog |
 | `AGENTS.md` | the contract the development agents work under |
@@ -81,6 +81,7 @@ Each one records a decision the specification did not fix, why, and what test pi
 | 0103–0106 | links and hosts as objects, agentless visibility |
 | 0107–0111 | the KUANG/11 management surface as records |
 | 0112–0115 | the container engine API and the dpkg machine formats |
+| 0118–0120 | piped forms of shell-answered commands, `let` rebinding an enclosing binding, the symlink walk — the fixes for what this wiki's verification pass reported (`implementation` at cc6f4ce) |
 
 ## The architecture
 

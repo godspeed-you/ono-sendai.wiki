@@ -141,15 +141,21 @@ local://~ > get process | take 3 | each { @.pid } | to json
 
 ## The sharp edges, plainly
 
-**A `let` inside a block does not rebind the outer variable.** `for x in [1, 2] { let y = $x;
-echo $y }` works, but a hand-rolled counter does not:
+**`let` inside a block rebinds an enclosing binding; a name first bound in a block stays
+local** (ADR-0119). So a counter works, and a temporary does not leak:
 
 ```text
-let i = 0
-while $i < 3 { echo $i; let i = $i + 1 }     # prints 0 forever — the inner `let` is block-scoped
+local://~ > let i = 0; while $i < 3 { echo $i; let i = $i + 1 }; echo "end $i"
+0
+1
+2
+end 3
+local://~ > if true { let inner = 5 }; echo "[$inner]"
+[]
 ```
 
-Prefer `for x in [...]` over a `while` with a counter. Ctrl-C works.
+A `for` variable, `each`'s `@`, a function's parameters and a `catch` name are always fresh in
+their own block and shadow an outer name.
 
 **Digging into a caught error's fields is unreliable.** `catch err { echo $err }` prints
 `io.not_found: /nope: No such file or directory`; `echo $err.code` prints nothing. Treat the

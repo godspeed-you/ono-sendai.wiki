@@ -78,13 +78,12 @@ build older than the one this wiki documents.
 
 ---
 
-**My `while` loop hangs**
+**A variable I set inside an `if` is empty afterwards**
 
-`let` inside a block binds a *new* variable in that block; the outer one never changes, so
-`let i = 0; while $i < 3 { let i = $i + 1 }` loops forever. Ctrl-C, then iterate over a
-collection instead — `for x in [1, 2, 3] { … }` or `get process | each { … }` — which is what
-the language is built for. The same scoping applies to `if` and `for` bodies: a `let` inside
-them is not visible after them.
+A name *first* bound inside a block stays local to that block; `let` on a name that already
+exists outside rebinds it (ADR-0119). Bind it before the block — `let found = false; if … {
+let found = true }` — and the counter idiom `let i = 0; while $i < 3 { let i = $i + 1 }`
+terminates with `$i` at 3.
 
 ---
 
@@ -170,18 +169,10 @@ the line. See [Configuration](Configuration) for which settings actually have an
 
 ---
 
-**`set env FOO = bar` — and then `get env FOO` is empty**
+**`watch container | take 1` answers a row with `container: null`**
 
-Child processes see it (`printenv FOO` prints `bar`, `echo $FOO` too), but `get env` does not
-list a variable set by `set env` in the same session. Use `$FOO` or `printenv` to check it.
-
----
-
-**`watch container | take 1` never returns**
-
-With a container engine reachable and no containers, `watch container` emits nothing —
-there is no snapshot to send and no event to wait for — so `take 1` waits forever. Ctrl-C.
-`get container` answers `[]` immediately.
+That is the snapshot of an empty listing: the engine is reachable and has no containers. The
+same for `watch host` with no hosts. A real object arrives as the next `added` event.
 
 ---
 
