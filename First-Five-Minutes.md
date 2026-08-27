@@ -124,8 +124,16 @@ matters when 97 succeed and 3 fail: you get 100 rows, and you can pipe them.
 get process | where name == "sleep" | stop process | where status == failed
 ```
 
-**Careful:** in v0.2.0 a failed result still exits 0. Check the rows, not `$status`. See
-[Errors and Exit Codes](Errors-and-Exit-Codes).
+And any `failed` row makes the whole pipeline exit 1, so `$status` and the rows agree:
+
+```text
+local://~ > stop process 4000000; echo "status=$status"
+TARGET                  OPERATION         STATUS  CHANGED  DURATION
+ono.process/1[4000000]  ono.process.stop  failed  false       122us
+status=1
+```
+
+See [Errors and Exit Codes](Errors-and-Exit-Codes).
 
 ## 6. Watch it move
 
@@ -228,5 +236,5 @@ the translation table, or [The Language](The-Language) if you want to know why
 `sort memory desc` needed no quotes and `echo *.txt` still globs.
 
 And before you build anything ambitious, skim [What Is Not Built Yet](What-Is-Not-Built-Yet).
-Some obvious-looking commands are declared but not implemented in v0.2.0, and it is better to
-learn that here than three stages into a pipeline.
+Every declared command runs in this build, but a few are shallower than their contract reads,
+and it is better to learn that here than three stages into a pipeline.

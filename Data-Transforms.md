@@ -1,8 +1,8 @@
 # Data Transforms
 
 The verbs that live in the middle of a pipeline. All of them are expression-mode heads, so bare
-field names need no quoting, and all of them work in v0.2.0 except the three noted at the
-bottom.
+field names need no quoting, and all of them run in this build — `tail`, `join` and `diff`
+included, with the caveats noted at the bottom.
 
 | Command | Status | What it does |
 |---|---|---|
@@ -12,7 +12,7 @@ bottom.
 | `group` | works | group by an expression, yielding Group records |
 | `take` | works | the first N; also how you bound an unbounded stream |
 | `skip` | works | drop the first N |
-| `each` | works (expression only) | evaluate an expression per value |
+| `each` | works | evaluate an expression or a block per value |
 | `reduce` | works | fold a stream into one value |
 | `count` | works | how many |
 | `measure` | works | count, sum, mean, min, max |
@@ -22,9 +22,9 @@ bottom.
 | `view` | works | browse interactively; the picked row becomes `@` |
 | `inspect` | works | fields, types, access and provenance |
 | `type` | works | the type and schema of a command or value |
-| `tail` | declared | follow append-oriented content |
-| `join` | declared | relational join |
-| `diff` | declared | compare values or state |
+| `tail` | works | the last N values; `--follow` keeps an unbounded stream open |
+| `join` | works | pair two record streams on a key |
+| `diff` | works | what appeared, vanished and changed between two snapshots |
 
 ---
 
@@ -66,11 +66,11 @@ get process | sort memory desc | take 10
 get dir /etc | sort size desc | take 5
 ```
 
-`asc` by default. Needs a key — a stream of bare scalars will not sort itself in v0.2.0:
+`asc` by default. Without a key, a stream of scalars sorts by its own values:
 
 ```text
-local://~ > get process | sort
-ono: Ono-Sendai-E0201 `sort` needs an expression for `key`, and none was given
+local://~ > echo '[3,1,2]' | from json | sort desc | to json
+[3,2,1]
 ```
 
 Bounded: it has to see the end of the input.
@@ -111,9 +111,15 @@ pool_workqueue_release
 Evaluates an expression per value with `@` bound to the current one. Handy for pulling a stream
 of scalars out of a stream of records before `reduce`.
 
-**Blocks do not work here in v0.2.0.** `each { restart service @ }` reports
-`Ono-Sendai-E0402 a block has to be run, and running one is the evaluator's job`. Use an
-expression, or drive the loop from a `for` statement.
+A block works too, and may hold a whole pipeline:
+
+```text
+local://~ > echo "[1,2,3]" | from json | each { @ * 2 } | to json
+[2,4,6]
+
+local://~ > get process | take 2 | each { @ | select pid } | to json
+[{"pid":1},{"pid":2}]
+```
 
 ## `reduce`
 
@@ -165,8 +171,15 @@ get process | take 1 | to text --field pid
 1
 ```
 
-Options: `--pretty` (works), `--field <name>` for `to text` (works), `--human` for display
-forms like `1.2 GiB` (**declared but ignored in v0.2.0** — you get canonical values).
+Options: `--pretty`, `--field <name>` for `to text`, and `--human` for display forms instead
+of canonical values:
+
+```text
+local://~ > get process | take 1 | select memory | to json
+[{"memory":18104320}]
+local://~ > get process | take 1 | select memory | to json --human
+[{"memory":"17.27 MiB"}]
+```
 
 What `to` emits is the *interop* encoding: plain fields, no schema id, no provenance block.
 `1.20 GiB` becomes the integer `1288490188`, a duration becomes a canonical string, bytes and
@@ -189,7 +202,7 @@ VALUE
 3
 ```
 
-`--headers` treats the first CSV row as field names. There is no `from text` in v0.2.0.
+`--headers` treats the first CSV row as field names. There is no `from text`.
 
 ## `format` — rendering on purpose
 
@@ -213,8 +226,18 @@ ono.process/1
 `format hex` is a hex dump — of *bytes*, so `echo hi | format hex` works and
 `get process | format hex` correctly refuses.
 
-Options: `--columns pid name` (works), `--max-rows 20` (**declared but ignored in v0.2.0**).
-`format` never changes the values; it only decides how they look. There is no `format json` —
+Options: `--columns pid name`, and `--max-rows N`, which truncates visibly:
+
+```text
+local://~ > get process | take 3 | format table --max-rows 1
+PID  NAME      CPU     MEMORY  USER
+  1  systemd  null  17.27 MiB  ono.user/1 {uid: 0}
+... 2 more
+```
+
+Without `--max-rows` the table reads `render.table.max_rows` (default 1000; see
+[Configuration](Configuration)). `format` never changes the values; it only decides how they
+look. There is no `format json` —
 serialising is `to`'s job, and the error message says so.
 
 ## `view` — browse it
@@ -250,19 +273,66 @@ See [Values and Types](Values-and-Types) for what comes back.
 
 ---
 
-## The three that are declared only
-
-`tail`, `join` and `diff` are in the registry with full contracts, and this build implements
-none of them:
+## `tail`
 
 ```text
-local://~ > get process | take 2 | join pid
-ono: Ono-Sendai-E0101 `ono.data.join` is declared but this build implements nothing for it
+local://~ > get process | take 5 | tail 2 | select pid name
+PID  NAME
+4    kworker/R-rcu_gp
+5    kworker/R-sync_wq
+
+local://~ > echo "[1,2,3]" | from json | tail 2 | to json
+[2,3]
 ```
 
-Note that `tail` and `join` are also ordinary Unix programs, and the binding rule in
-[Pipelines](Pipelines) means `cat file | tail -5` still runs `/usr/bin/tail` perfectly well.
-Only the object-stream versions are missing.
+The last N values of a stream that ends. `--follow` keeps an unbounded stream open and emits
+values as they arrive; on a bounded stream it simply ends when the stream does. This is the
+transform — `tail file` and `tail journal` take a target word and follow a source.
+
+## `join`
+
+```text
+local://~ > get user | where uid < 2 | join (get group | where gid < 2) --on name --kind outer | select key {l: left.uid} {r: right.gid}
+KEY     L  R
+root    0  0
+daemon  1  1
+```
+
+The right side is a `$variable` or a parenthesised pipeline, `--on` names the key read on both
+sides, and `--kind` is `inner` (default), `left`, `right` or `outer`. Each row is an
+`ono.join/1` record — `key`, `left`, `right` — rather than a flat merge, so no field-collision
+rule is frozen before a use case justifies one; reach into `left.` and `right.` with `select`.
+The key must exist on both sides: joining processes to sockets `--on pid` reports
+`no field pid on this record` for `ono.socket/1` (the process lives under `socket.process`).
+
+## `diff`
+
+```text
+local://~ > let before = [{"pid":1,"name":"init"},{"pid":2,"name":"x"}]
+local://~ > let now = [{"pid":1,"name":"systemd"},{"pid":3,"name":"y"}]
+local://~ > $now | diff $before --identity [pid] | select change key {was: right.name} {now: left.name}
+CHANGE   KEY  WAS   NOW
+changed  1    init  systemd
+added    3    null  y
+removed  2    x     null
+```
+
+The input is the current state, the right side the snapshot it is compared against. Objects are
+matched by the schema's identity (a process is `pid` + `started`) unless `--identity` overrides
+it, and each row is an `ono.diff/1` record — `change` (`added`, `removed`, `changed`), `key`,
+`left` (the current value), `right` (the previous one). Unchanged objects produce no row.
+
+**A limitation of this build:** two snapshots taken separately from a provider compare as
+`changed` for every object, even when every field is equal — `get user root | diff (get user
+root)` reports one `changed` row, `let a = get user root; let b = get user root; $b | diff $a`
+does the same, and `get service | diff @-1` reports every unit. Only a value compared with
+itself (`$a | diff $a`) is quiet, and synthetic records diff correctly, as above. So `added`
+and `removed` rows over live data are trustworthy; a `changed` row is not until you read its
+`left` and `right`.
+
+Note that `tail`, `join` and `diff` are also ordinary Unix programs, and the binding rule in
+[Pipelines](Pipelines) means `cat file | tail -5` still runs `/usr/bin/tail` perfectly well:
+the transform binds only where a stream of objects reaches it.
 
 ---
 

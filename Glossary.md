@@ -9,13 +9,15 @@ registry is deliberately small so that learning one family teaches you the next.
 `help targets`.
 
 **Command** — a verb plus a target (`get process`), or a bare transform (`where`). 170 are
-declared; 56 run in v0.2.0.
+declared, and all 170 run on the `implementation` branch after the 2026-08-27 run
+(`get command | count`).
 
 **Selector** — a positional argument that identifies what to act on: the `4419` in
 `get process 4419`.
 
-**Option** — a `--flag` or `--flag value`. Note that many provider options are accepted and
-ignored in v0.2.0.
+**Option** — a `--flag` or `--flag value`. Reaches the provider: `get process --user root`
+narrows, `find file --name` filters. An option a command does not declare is `E0202` before
+anything runs.
 
 **Words mode / expression mode** — the two ways a stage's arguments are read, decided by the
 head word alone. In words mode `>` is a redirection and bare words are text; in expression mode
@@ -82,8 +84,10 @@ providers. `link host`, `enter link`.
 
 **Agent** — `ono --agent`, the far end of a link, speaking the link protocol over stdin/stdout.
 
-**Agentless mode** — a reduced provider set over plain ssh, for hosts without `ono`. Declared,
-not implemented.
+**Agentless mode** — a reduced provider set over plain ssh, for hosts without `ono`.
+`link host … --agentless` records `mode: agentless` on the link and says so in every place the
+link is shown, but this build still serves the link through the agent; the fallback provider
+set is not built.
 
 **Event** — what `watch` emits: `kind` (`snapshot`/`added`/`changed`/`removed`), `at`, the
 object, the changed fields, and `source` (`poll` or `subscription`).
@@ -97,14 +101,16 @@ renderer may not imply certainty the provider does not have.
 **Error code / selector** — `Ono-Sendai-E0202` and `type.unknown_field`. The code is stable
 forever; the selector is what `try`/`catch` and predicates match on.
 
-**Declared vs implemented** — the distinction that explains most of this wiki. A declared
-command has a contract, appears in `help`, and may have no code behind it in this build.
+**Declared vs implemented** — the distinction that explained the first edition of this wiki.
+A declared command has a contract and appears in `help`; every declared command now has code
+behind it. The distinction that matters today is *deep vs shallow* — see
+[What Is Not Built Yet](What-Is-Not-Built-Yet).
 
 **Phase** — `A`–`J`, the project's implementation sequence, tagged in git. Shown in the
 CONTRACT block of `help`.
 
-**Spec / ADR** — the immutable specification, and the 41 architecture decision records that
-resolve everything it left open. See [Under the Hood](Under-the-Hood).
+**Spec / ADR** — the immutable specification, and the hundred-odd architecture decision
+records (ADR-0001 … ADR-0117) that resolve everything it left open. See [Under the Hood](Under-the-Hood).
 
 **KUANG/11** — the extension runtime. Ono is the deck; KUANG/11 is the software you load into
 it.

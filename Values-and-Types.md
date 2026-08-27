@@ -151,8 +151,9 @@ PID  NAME     CPU   MEMORY     USER
 ```
 
 Column widths, ordering and truncation never leak into pipeline semantics. On a narrow terminal
-the same stream renders with visibly truncated cells (`sy...`), and piped it renders as plain
-deterministic values — identical data, different number of characters. Truncation is always
+the same stream renders as stacked `label value` records rather than a table of `sy...` cells,
+and piped it renders as plain deterministic values — identical data, different number of
+characters. Truncation is always
 visible, and copying or serialising still gives you the whole value. See
 [Output and Rendering](Output-and-Rendering).
 
@@ -168,13 +169,25 @@ Two consequences worth knowing:
 get process | sort memory desc | take 5 | select name {mib: memory / 1MiB}
 ```
 
-## One gap worth knowing: timestamps
+## Timestamps, `now()` and time arithmetic
 
-There is no timestamp literal in v0.2.0. `2026-01-01T00:00:00Z` parses as a field path, a
-string will not compare against a timestamp, and `now()` is declared but not callable. So the
-specification's elegant `where modified < now() - 7d` does not run yet.
+`2026-01-01T00:00:00Z` is a timestamp literal, `now()` is one too, and a duration added to or
+subtracted from either is a timestamp — so the specification's `where modified < now() - 7d`
+runs as written:
 
-Sorting by time works perfectly, which covers most of what people actually want:
+```text
+local://~ > echo (now())
+2026-08-27T16:38:18.146453403Z
+local://~ > get file /etc/hostname | where modified < now() - 7d | select path
+PATH
+/etc/hostname
+local://~ > get file /etc/hostname | where modified > 2026-01-01T00:00:00Z | select path modified
+PATH           MODIFIED
+/etc/hostname  2026-08-18 11:00:30 +02:00
+```
+
+A string still will not compare against a timestamp; spell the literal. Sorting by time works
+as it always did:
 
 ```text
 find file /var/log | sort modified desc | take 20 | select path modified

@@ -1,26 +1,26 @@
 # Files
 
-The file family is where the gap between the contract and this build is widest, so let us get
-that out of the way first: **Ono v0.2.0 can look at files, and cannot change them.** Reading,
-writing, copying, moving and deleting are declared, documented and unimplemented. Keep using
-`cat`, `cp`, `mv` and `rm` — they are one word away and they work.
+The whole file family runs in this build: looking at files, and changing them. Every mutation
+answers with one `ActionResult` row per target, a glob resolves to exact files before anything
+acts, and a bulk deletion over the configured threshold refuses until you confirm. `cat`, `cp`,
+`mv` and `rm` still work too — they are one word away, and sometimes the shortest word wins.
 
 | Command | Status | Notes |
 |---|---|---|
 | `get file` | works | metadata for a path |
 | `get dir` | works | directory entries |
-| `find file` | works | walks a tree (options ignored, see below) |
+| `find file` | works | walks a tree; `--name`, `--depth`, `--kind`, `--follow-symlinks` |
 | `enter dir` | works | the filesystem context |
-| `read file` | declared | use `cat` |
-| `write file` | declared | use `>` or a program |
-| `copy file` / `move file` | declared | use `cp` / `mv` |
-| `remove file` / `remove dir` | declared | use `rm` |
-| `set file` / `set dir` | declared | use `chmod` / `chown` |
-| `trace file` | declared | |
-| `tail file` | declared | use `tail -f` |
-| `watch file` | declared | |
-| `open file` | declared | use `xdg-open` |
-| `enter file` | declared | |
+| `read file` | works | bytes, or text with `--encoding` |
+| `write file` | works | from the pipeline; `--overwrite`, `--append` |
+| `copy file` / `move file` | works | `--recursive`, `--preserve`, `--overwrite` |
+| `remove file` / `remove dir` | works | `--recursive`, `--confirm` |
+| `set file` / `set dir` | works | `--mode`, `--owner`, `--group`, `--recursive` |
+| `trace file` | works | which processes hold the file open |
+| `tail file` | works | `--lines`, `--follow` (on by default) |
+| `watch file` | works | polled snapshots and changes; `--recursive` |
+| `open file` | works | the associated handler, or `--with` |
+| `enter file` | works | the file as the active object |
 
 ## `get file` — metadata as a record
 
@@ -52,7 +52,7 @@ The schema `ono.file/1`:
 Identity is `(device, inode)`, not the path — hard links share an inode, and that is a fact
 about the world rather than an inconvenience.
 
-Options: `--recursive` (works) and `--follow-symlinks`.
+Options: `--recursive` and `--follow-symlinks`.
 
 ```text
 get file /etc --recursive | count
@@ -86,35 +86,54 @@ find file /var/log | count
 find file . | where size > 10MiB | sort size desc | take 10
 ```
 
-**All four of its options are declared and ignored in v0.2.0**: `--name`, `--depth`, `--kind`
-and `--follow-symlinks`. `find file . --name "*.md"` returns everything under `.`, not the
-Markdown files. Filter with `where` instead, which is more powerful anyway:
+Its four options are honoured. `--name` takes a glob, `--depth` bounds the descent, `--kind`
+keeps one file kind, and `--follow-symlinks` walks through links (off by default, because it
+can cycle):
+
+```text
+local://~/tree > find file . --name "*.md" | select path
+PATH
+./link.md
+./a.md
+./sub/c.md
+./sub/deep/d.md
+
+local://~/tree > find file . --kind dir | select path
+PATH
+.
+./sub
+./sub/deep
+```
+
+`where` still does everything the options do not — a regex on the name, a size, a kind — and
+time comparisons work now that `now()` and timestamp literals exist:
 
 ```text
 find file . | where name ~= /\.md$/
-find file . | where kind == "dir"
 find file . | where size > 10MiB
+find file . | where modified > now() - 1h
+find file . | where modified < 2026-01-01T00:00:00Z
 ```
 
-Filtering by *time* is the one thing `where` cannot do in v0.2.0: there is no timestamp literal
-(`2026-01-01T00:00:00Z` parses as a field path), a string will not compare against a timestamp,
-and `now()` is not callable. Sorting by time works fine, so `sort modified desc | take 20` is
-the workaround.
+## Globs resolve before anything acts
 
-## Globs are for programs, not for selectors
+A glob in a native selector is expanded by the shell to the exact files it matches, and the
+command then acts on those and nothing else. `explain` shows you the resolved list:
 
 ```text
-local://~ > echo ftest/*.md
-ftest/x.md
+local://~/tree > get file *.md | select path kind
+PATH     KIND
+a.md     file
+link.md  symlink
 
-local://~ > get file ftest/*.md
-ono: Ono-Sendai-E0301 ftest/*.md: No such file or directory
+local://~/tree > explain remove file *.md
+PIPELINE
+1. remove file a.md link.md
+   command      ono.file.remove
+   provider     linux.fs
 ```
 
-Word-mode glob expansion happens for external commands. A native command's selector receives
-the word as typed, and the file provider then looks for a file literally called `*.md`. The
-specification wants globs resolved to exact objects before anything acts on them; this build
-does not do it yet. Use `find file` plus `where`.
+Word-mode expansion for external programs (`echo *.md`) is unchanged.
 
 ## Standing in a directory
 
@@ -128,23 +147,127 @@ local://~ >
 `cd` also works and does the same thing to the working directory; `enter dir` pushes a context
 frame you can pop. See [Context and Navigation](Context-and-Navigation).
 
-## Working with content
+## Reading and writing content
 
-Content is a byte thing, so it belongs to the Unix side of the house:
+Content is bytes until you say otherwise. `read file` yields bytes — which print as text at a
+terminal and hex-encode through `to json` — and `--encoding utf-8` makes it a string:
 
 ```text
-cat /etc/hostname
-tail -f /var/log/syslog
-grep -r TODO src/
-echo "hello" > note.txt
+local://~/tree > read file a.md
+x
+local://~/tree > read file a.md | to json
+["78"]
+local://~/tree > read file a.md --encoding utf-8 | to json
+["x"]
 ```
 
-And when you want structure out of a file, parse it explicitly:
+`write file` takes its content from the pipeline. It creates, refuses to replace unless told
+to, and appends on request:
 
 ```text
-cat config.json | from json | where enabled == true
+local://~/tree > let s = "hello"; $s | write file out.txt
+TARGET               OPERATION       STATUS   CHANGED  DURATION
+ono.file/1[out.txt]  ono.file.write  success  true        193us
+
+local://~/tree > let s = "again"; $s | write file out.txt
+TARGET               OPERATION       STATUS  CHANGED  DURATION
+ono.file/1[out.txt]  ono.file.write  failed  false       167us
+
+local://~/tree > let s = "again"; $s | write file out.txt --overwrite | select status changed
+STATUS   CHANGED
+success  true
+```
+
+The failed row is `io.already_exists` through `to json`, and the pipeline exits 1. Structured
+data goes through `to` first: `get process | take 2 | to json | write file p.json --overwrite`.
+
+When you want structure *out* of a file, parse it explicitly — with `read file` or with `cat`,
+it makes no difference to `from`:
+
+```text
+read file config.json | from json | where enabled == true
 cat data.csv | from csv | sort amount desc | take 10
 ```
+
+## Copy, move, remove, set
+
+Every one of them answers with `ActionResult` rows, one per target, and a `failed` row makes
+the exit status 1:
+
+```text
+local://~/tree > copy file a.md copy.md; move file copy.md moved.md
+TARGET            OPERATION      STATUS   CHANGED  DURATION
+ono.file/1[a.md]  ono.file.copy  success  true        127us
+TARGET               OPERATION      STATUS   CHANGED  DURATION
+ono.file/1[copy.md]  ono.file.move  success  true         51us
+
+local://~/tree > set file moved.md --mode 0600 | select status changed
+STATUS   CHANGED
+success  true
+
+local://~/tree > remove file *.tmp
+TARGET             OPERATION        STATUS   CHANGED  DURATION
+ono.file/1[a.tmp]  ono.file.remove  success  true        131us
+ono.file/1[b.tmp]  ono.file.remove  success  true        131us
+
+local://~/tree > remove file nope.txt
+TARGET                OPERATION        STATUS  CHANGED  DURATION
+ono.file/1[nope.txt]  ono.file.remove  failed  false        82us
+```
+
+`set file` changes `--mode` (four octal digits), `--owner` and `--group`, with `--recursive`
+for a tree; `set dir` is the same for a directory. A second `set file … --mode 0600` on a file
+that already has that mode answers `changed: false`. Files may also arrive through the
+pipeline: `get file a.md | remove file`.
+
+`remove dir` on a non-empty directory fails without `--recursive`. And a broad deletion asks
+first — in a script that means it refuses until you write `--confirm`:
+
+```text
+local://~/tree > set config safety.confirm.bulk_threshold = 1; remove file a.md b.txt
+ono: Ono-Sendai-E0701 `remove file` would act on 2 objects, which is more than the bulk threshold of 1
+  nothing was changed. Write `--confirm` to act on all 2 (spec §17.4), or narrow the selection
+```
+
+The threshold defaults to 100 (`safety.confirm.bulk_threshold`, see
+[Configuration](Configuration)).
+
+## Following, watching, tracing
+
+`tail file` emits the last lines and keeps following by default, so bound it or turn the
+follow off:
+
+```text
+local://~/tree > tail file app.log --lines 2 | take 2
+VALUE
+two
+three
+
+local://~/tree > tail file app.log --lines 1 --follow false
+VALUE
+three
+```
+
+An unbounded `tail file` into a pipe is refused with the fix in the message (E0801), like every
+live stream. The follow polls the file every 100 ms rather than using inotify — the project's
+board lists the switch.
+
+`watch file <path>` (with `--recursive` for a tree) emits `ono.file-event/1` values whose
+`source` is `poll`, honest about how they were obtained; `watch file . | take 1 | to json`
+shows the first snapshot. `trace file` shows which processes hold a file open, from
+`/proc/<pid>/fd`:
+
+```text
+local://~ > trace file /dev/null
+/dev/null
++-- holder -> process/5843 dbus-daemon
+|   +-- parent -> process/5821 systemd
+```
+
+A file nobody holds traces to a graph with one node and no edges — the graph never invents an
+edge. `open file <path>` hands the file to its associated handler (`--with <program>` names
+one), and `enter file <path>` makes it the active object so `read file --encoding utf-8` and
+`get file` need no path.
 
 ## Recipes
 
@@ -155,8 +278,15 @@ find file /var | where size > 100MiB | sort size desc | take 20 | select path si
 # how much space a tree really takes
 find file /var/log | each size | reduce ($acc + @) --initial 0B
 
-# what changed most recently (time comparison is not available; sorting is)
+# what changed in the last day
+find file . | where modified > now() - 1d | select path modified
+
+# what changed most recently
 find file . | sort modified desc | take 20 | select path modified
+
+# save a report, then read it back as data
+get process | select pid name memory | to json | write file procs.json --overwrite
+read file procs.json --encoding utf-8 | from json | sort memory desc | take 3
 
 # world-writable regular files (symlinks are always 0777, so exclude them)
 find file /etc | where kind == "file" | where mode ~= /[2367]$/ | select path mode

@@ -12,7 +12,9 @@ regex on top.
 | `watch service` | works | live state transitions |
 | `trace service` | works | unit → processes → sockets → files |
 | `enter service` | works | the object context |
-| `set service` | declared | use `systemctl enable/disable` |
+| `set service` | works | `--enabled`, needs privilege |
+| `get journal` / `tail journal` | works | the journal as `ono.journal-event/1` records |
+| `get log` | works | the severity-levelled view, `ono.log-record/1` |
 
 ## Listing
 
@@ -53,19 +55,41 @@ a thrown error:
 
 ```text
 local://~ > stop service ssh.service
-TARGET                               OPERATION  STATUS  CHANGED  DURATION
-ono.service/1[systemd, ssh.service]  stop       failed  false        19ms
+TARGET                               OPERATION         STATUS  CHANGED  DURATION
+ono.service/1[systemd, ssh.servi...  ono.service.stop  failed  false        30ms
 ```
 
 That is what a refusal looks like when you are not root. Nothing was stopped, nothing threw,
-and the row is data you can filter. Elevate the way you always did (`sudo ono -c '…'`), or run
-Ono as a privileged user for that session — there is no persistent root context in v0.2.0.
+and the row is data you can filter — `| select error | to json` shows polkit's own message and
+the help text. Elevate the way you always did (`sudo ono -c '…'`), or run Ono as a privileged
+user for that session — there is no persistent root context. The acceptance suite proves only
+the refusal; the privileged success path is unproven there.
 
-**Remember that a `failed` row still exits 0 in this build.** If a script depends on the
-outcome, check the rows:
+**A `failed` row makes the exit status 1.** A script can rely on the status, and still read the
+rows when it needs to know which target refused:
 
 ```text
 get service | where state == "failed" | restart service | where status == failed | count
+```
+
+## Enabling and disabling
+
+```text
+local://~ > set service cron.service --enabled false
+TARGET                                OPERATION        STATUS  CHANGED  DURATION
+ono.service/1[systemd, cron.servi...  ono.service.set  failed  false        25ms
+```
+
+`set service <unit> --enabled <bool>` is what `systemctl enable`/`disable` does, through the
+same D-Bus API, and answers the same per-target row — failed with `io.permission_denied` when
+polkit says no, as above. It also works from the pipeline:
+`get service | where state == "failed" | set service --enabled false`. A `set` with nothing to
+set is refused before anything is resolved:
+
+```text
+local://~ > set service cron.service
+ono: Ono-Sendai-E0201 `set service` needs a property to set, and none was given
+  name what should change: --enabled
 ```
 
 ## Standing inside a service
@@ -85,7 +109,9 @@ local://service/ssh.service > leave
 ```
 
 The frame contributes an implicit selector and nothing else. `get process` inside it is exactly
-`get process --service ssh.service`, and `explain` will print that explicit form when you ask.
+`get process --service ssh.service`, and `get context` shows that selector in its own column.
+(`explain get process` inside the frame still prints the plain `get process`, not the narrowed
+spelling — that is an open item on the project's board.)
 A command with no meaning for a service fails with `resolve.target_not_found` naming the frame
 — it never quietly widens back to the whole machine. That refusal is the entire safety argument
 for object contexts. More in [Context and Navigation](Context-and-Navigation).
@@ -120,6 +146,52 @@ ssh.service
 Unit to processes, sockets, configuration files and dependencies. `--depth` and `--relations`
 narrow it. `trace service <name> | view tree` if you would rather walk it with arrow keys.
 
+## The journal
+
+```text
+local://~ > get journal | take 2
+TIMESTAMP                   PRIORITY  IDENTIFIER  MESSAGE
+2026-08-18 11:05:55 +02:00         5  kernel      Linux version 7.0.0-29-gene...
+2026-08-18 11:05:55 +02:00         6  kernel      Command line: BOOT_IMAGE=/b...
+
+local://~ > get journal --boot 0 | where priority <= 3 | take 2 | select identifier message
+IDENTIFIER      MESSAGE
+kernel          KHO: Failed to reserve lowmem scratch buffer
+gdm-autologin]  gkr-pam: couldn't unlock the login keyring.
+
+local://~ > tail journal --lines 1 | take 1 | select identifier message
+IDENTIFIER    MESSAGE
+sshd-session  Connection closed by 127.0.0.1 port 46386
+```
+
+`get journal` is the raw record — `ono.journal-event/1`, with `timestamp`, `priority`,
+`identifier`, `unit`, `pid`, `uid`, `message`, `boot_id` and the journal `cursor`; every field
+journald exported and the schema does not name sits under
+`org.ono.compat.systemd.journalctl`. `--since <timestamp>` and `--boot <int>` (0 is the running
+boot, -1 the one before) narrow it, and `tail journal --lines N` follows as records are
+appended. The records come from `journalctl --output=json` — its machine format, decoded, not
+its human text parsed — and a machine without journald answers `provider.unavailable` (E0401)
+rather than an empty journal.
+
+`get log` is the severity-levelled view over the same records, `ono.log-record/1`, with a
+`level` word (`emerg` … `debug`) beside the numeric priority:
+
+```text
+local://~ > get log --level error | take 2
+TIMESTAMP                   LEVEL  UNIT               MESSAGE
+2026-08-18 11:06:17 +02:00  error  gdm.service        gkr-pam: couldn't unloc...
+2026-08-18 11:06:19 +02:00  error  user@1000.service  Failed to start app-gno...
+
+local://~ > get log --service ssh.service | take 1 | select level unit message
+LEVEL  UNIT        MESSAGE
+info   init.scope  Starting ssh.service - OpenBSD Secure Shell server...
+```
+
+Options: `--service <ref>`, `--since`, `--until`, `--level <word>` (a minimum severity). Filter
+severity with `--level`, not with `where level >= error`: `level` is a string, so that
+comparison is alphabetical and lets `info` through. A field the schema does not declare —
+`where prio == 1` — is refused before the journal is read.
+
 ## Recipes
 
 ```text
@@ -136,6 +208,12 @@ get service | where state == "failed" | restart service | where status == failed
 enter service nginx
 get process
 leave
+
+# stop a unit from starting at boot
+set service nginx --enabled false
+
+# the last errors of one unit
+get log --service nginx --level error | tail 20
 
 # the shape of the machine
 get service | group state

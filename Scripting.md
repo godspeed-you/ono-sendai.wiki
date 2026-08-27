@@ -1,9 +1,8 @@
 # Scripting
 
-Ono scripts are the interactive shell written down. They are also, in v0.2.0, more limited than
-the interactive shell feels — mostly because a value you cannot store is a value you cannot
-build a program around. Read the constraints first and you will write something that works on
-the first try.
+Ono scripts are the interactive shell written down: `let` holds a pipeline's values, functions
+and aliases resolve before `PATH`, and `now()` is a timestamp you can do arithmetic on. Read
+the few sharp edges at the end first and you will write something that works on the first try.
 
 ## Running a script
 
@@ -50,41 +49,111 @@ instead:
 
 ```text
 local://~ > get process | stop process
-ono: Ono-Sendai-E0701 `stop process` would act on 461 objects, which is more than the bulk
-  threshold of 10
-  nothing was changed. Write `--confirm` to act on all 461, or narrow the selection
+ono: Ono-Sendai-E0701 `stop process` would act on 380 objects, which is more than the bulk threshold of 100
+  nothing was changed. Write `--confirm` to act on all 380 (spec §17.4), or narrow the selection
 ```
 
 Nothing was changed. A cron job that would have hung waiting for a TTY fails visibly instead,
-which is the entire point. Pass `--confirm` when you mean it:
+which is the entire point. The threshold is the setting `safety.confirm.bulk_threshold`
+(default 100; `set config safety.confirm.bulk_threshold = 10` lowers it). Pass `--confirm` when
+you mean it:
 
 ```ono
 get process | where name == "worker" | stop process --confirm
 ```
 
-## The constraints, plainly
+## Values, functions, aliases
 
-**You cannot capture a pipeline's values.**
+**`let` captures a pipeline's values.** Nothing is printed; the stream becomes the binding, and
+the objects come back out as objects:
 
 ```text
-let n = get process | count     # runs the pipeline, prints its output, binds $n to the status
+local://~ > let n = get process | count
+local://~ > echo $n
+381
+local://~ > let hot = get process | where pid == 1
+local://~ > $hot | select pid name
+PID  NAME
+1    systemd
 ```
 
-There is no command substitution either — `$(cmd)` substitutes the exit status. So write one
-pipeline that does the whole job rather than assembling intermediate variables.
+`$(…)` inside a string and `(…)` around a pipeline are the same capture at expression scale:
+`echo "one is $(echo pid-1)"` prints `one is pid-1`, `let s = (printf hello)` binds `hello`.
 
-**You cannot call a function.** `fn` parses; calling it reports
-`no function to call`. Extract repeated logic into separate script files and run those.
+**Functions are called as commands.** Parameters go in parentheses and should carry a type,
+because an untyped parameter arrives as a word:
 
-**Arithmetic in statement position needs parentheses.** `let i = $i + 1` binds `$i` and drops
-the rest. `let i = ($i + 1)` adds. Getting this wrong in a `while` loop produces an infinite
-loop, so prefer `for x in [...]` over hand-rolled counters.
+```text
+local://~ > fn double(n: Int) { ($n * 2) }
+local://~ > double 4
+VALUE
+8
+local://~ > fn twice(n: Int = 1) { ($n * 2) }
+local://~ > twice
+VALUE
+2
+local://~ > fn top() { get process | sort memory desc | take 1 }
+local://~ > top | select pid name
+PID   NAME
+8233  claude
+```
 
-**Blocks in `each` do not run.** `each { … }` reports `E0402`. Use `each <expression>`, or a
-`for` statement.
+A function shadows a program of the same name (`fn ls() { echo shadowed }; ls`), and
+`resolve command double` reports `function`. Only `now()` can be called *inside an
+expression*; `echo (double(4))` is `no function to call`.
 
-**There is no timestamp literal and no `now()`.** Time-based filtering is not available; sorting
-by time is.
+**Aliases expand once, and `explain` shows the expansion:**
+
+```text
+local://~ > alias ll = get dir --all
+local://~ > ll | count
+VALUE
+68
+local://~ > explain ll
+  `ll` is an alias for `get dir --all` — step 3 of the resolution order; explaining the expansion
+PIPELINE
+1. get dir --all
+```
+
+**`now()` and timestamp literals** make time-based filtering real:
+
+```text
+local://~ > let t = (now()); echo $t
+2026-08-27T16:45:36.546180213Z
+local://~ > get file /etc/hostname | where modified < now() - 7d | select path
+PATH
+/etc/hostname
+local://~ > get file /etc/hostname | where modified > 2026-01-01T00:00:00Z | select path modified
+PATH           MODIFIED
+/etc/hostname  2026-08-18 11:00:30 +02:00
+```
+
+**`each` takes a block**, with `@` bound to the current value:
+
+```text
+local://~ > echo "[1,2,3]" | from json | each { @ * 2 } | to json
+[2,4,6]
+local://~ > get process | take 3 | each { @.pid } | to json
+[1,2,3]
+```
+
+**`NAME=value cmd`** is scoped to that one command, exactly as in bash.
+
+## The sharp edges, plainly
+
+**A `let` inside a block does not rebind the outer variable.** `for x in [1, 2] { let y = $x;
+echo $y }` works, but a hand-rolled counter does not:
+
+```text
+let i = 0
+while $i < 3 { echo $i; let i = $i + 1 }     # prints 0 forever — the inner `let` is block-scoped
+```
+
+Prefer `for x in [...]` over a `while` with a counter. Ctrl-C works.
+
+**Digging into a caught error's fields is unreliable.** `catch err { echo $err }` prints
+`io.not_found: /nope: No such file or directory`; `echo $err.code` prints nothing. Treat the
+binding as "it failed, here is the message".
 
 ## What does work well
 
@@ -128,11 +197,18 @@ try {
 ```
 
 `try`/`catch` catches a structured error as a value. The error is also reported on stderr, and
-digging into its fields is unreliable in v0.2.0 — treat the binding as "it failed, here is the
-message".
+digging into its fields is unreliable in this build — treat the binding as "it failed, here is
+the message".
 
-For mutations, remember that a `failed` ActionResult still exits 0 in this build. Check the
-rows:
+A mutation with any `failed` row exits 1, so `$status` agrees with the rows — and the rows are
+still there to pipe:
+
+```text
+local://~ > stop process 4000000; echo "status=$status"
+TARGET                  OPERATION         STATUS  CHANGED  DURATION
+ono.process/1[4000000]  ono.process.stop  failed  false       122us
+status=1
+```
 
 ```ono
 get service | where state == "failed" | restart service | where status == failed | count
@@ -147,10 +223,9 @@ happens to have.
 
 ## When to use bash instead
 
-Honestly: whenever you need functions, command substitution, or a loop with a counter. Ono's
-scripting will grow — the contracts are written — but v0.2.0 is best at *one good pipeline per
-line*. A bash script that shells out to `ono -c '…'` for the structured parts is a completely
-reasonable design today:
+When you need a counted loop, or a script you cannot afford to port. Ono is best at *one good
+pipeline per line*, and a bash script that shells out to `ono -c '…'` for the structured parts
+is still a completely reasonable design:
 
 ```bash
 #!/bin/bash

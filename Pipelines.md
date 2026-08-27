@@ -148,10 +148,20 @@ running.
 local://~ > get process 3325274 | count
 ono: Ono-Sendai-E0301 /proc/3325274/stat: No such file or directory (os error 2)
   the process was listed and then read; it exited in between
+VALUE
+0
 ```
 
-**Caveat for v0.2.0:** a `failed` ActionResult still exits 0. Branch on the rows, not on
-`$status`. See [Errors and Exit Codes](Errors-and-Exit-Codes).
+A pipeline with any `failed` row exits 1, so `$status` and the rows agree:
+
+```text
+local://~ > stop process 4000000; echo $status
+TARGET                  OPERATION         STATUS  CHANGED  DURATION
+ono.process/1[4000000]  ono.process.stop  failed  false       137us
+1
+```
+
+See [Errors and Exit Codes](Errors-and-Exit-Codes).
 
 ## Type-checking before execution
 

@@ -7,6 +7,7 @@ and *where you are standing*, and every frame that changes either of those shows
 local://~ >                        home, local machine
 local:///etc >                     inside /etc
 local://service/nginx >            inside a service
+local://process/1 >                inside a process
 prod-db://~ >                      on another host
 ```
 
@@ -49,9 +50,17 @@ PID    NAME
 ```
 
 Inside the frame, `get process` asks for that service's processes. It is *exactly*
-`get process --service ssh.service` — `explain` prints the explicit form when you ask about the
-narrowed one, and `get context` shows the selector in its own column. Nothing a context does
-could fail to be written out longhand, which is the mechanical definition of "not magic".
+`get process --service ssh.service`, and `get context` shows the selector in its own column.
+Nothing a context does could fail to be written out longhand, which is the mechanical definition
+of "not magic". (`explain get process` inside the frame still prints the plain `get process`
+rather than the narrowed spelling — an open item on the project's board.)
+
+What a frame fills in, in order: the command's own target (`get process` inside
+`enter process 1` is `get process 1`); a parameter named after the frame's target
+(`get process` inside `enter user root` is `get process --user root`, `get route` inside
+`enter interface lo` is `get route --interface lo`); or a field of the answering schema named
+after it. What you typed always wins — `get process 5` inside `enter process 1` is
+`get process 5`.
 
 ### An unsupported command is an error, never a widening
 
@@ -60,14 +69,49 @@ If a command has no meaning inside the frame you are in, it fails and names the 
 for object contexts: a command that sometimes acts on one service and sometimes on everything,
 depending on state you cannot see, is the failure mode `sudo` taught everyone to fear.
 
-### What works in v0.2.0
+```text
+local://~ > enter mount /
+local://mount// > get process | count
+ono: Ono-Sendai-E0102 `get process` has no meaning inside the context `mount /`
+  the stream<ono.process/1> of `get process` carries no `mount` field to narrow by. `leave` the context, or write the query explicitly (spec §14.5)
+```
 
-`enter dir`, `enter service` and `enter link` work. Every other `enter` target — process, file,
-user, group, mount, socket, interface — is declared and refuses honestly:
+### Every object target can be entered
+
+`enter` works for `dir`, `service`, `link`, `process`, `file`, `user`, `group`, `mount`,
+`socket`, `interface` and `container` — everything a provider serves:
 
 ```text
 local://~ > enter process 1
-ono: Ono-Sendai-E0102 `enter process` is declared but not delivered (planned)
+local://process/1 > get context
+DEPTH  KIND    TARGET   IDENTITY  SELECTOR
+0      local   null     null      null
+1      object  process  1         --process 1
+local://process/1 > inspect process | select pid | to json
+[{"pid":1}]
+local://process/1 > leave
+
+local://~ > enter user root
+local://user/root > get process | count
+VALUE
+154
+
+local://~ > enter interface lo
+local://interface/lo > get route | count
+VALUE
+4
+
+local://~ > enter file /etc/hostname
+local://file//etc/hostname > read file --encoding utf-8
+PC12-Ubuntu
+```
+
+Entering something that does not exist is a structured refusal, not an empty frame:
+
+```text
+local://~ > enter container nonesuch
+ono: Ono-Sendai-E0102 no container answers to `name nonesuch`
+  `get container` shows what exists
 ```
 
 `leave` at the bottom of the stack is a no-op with a note, not an error:

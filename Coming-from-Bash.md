@@ -55,66 +55,72 @@ local://~ > printf "[%s]\n" $f
 Globs still glob when you type them — `echo *.txt` does what it always did. They just do not
 happen a second time, invisibly, inside a variable.
 
-### `$(…)` does not capture output
+### `$(…)` captures output, and `let` captures values
 
-This is the one that will trip you first. In v0.2.0, `$(cmd)` inside a string substitutes the
-command's *exit status*, and the command's output goes to the terminal:
+Command substitution works the way your fingers expect, and it is the same thing as a
+parenthesised pipeline:
 
 ```text
 local://~ > let s = "$(echo hi)"
-hi
 local://~ > echo $s
-0
+hi
+local://~ > echo "one is $(echo pid-1)"
+one is pid-1
+local://~ > let s = (printf hello)
+local://~ > echo $s
+hello
 ```
 
-Command substitution as you know it is not there yet, and neither is capturing a *pipeline's*
-values into a variable:
+What bash cannot do is the interesting part: `let` binds a pipeline's *values*, not its text,
+so the objects survive the round trip:
 
 ```text
 local://~ > let n = get process | count
+local://~ > echo $n
+381
+local://~ > let hot = get process | where pid == 1
+local://~ > $hot | select pid name
+PID  NAME
+1    systemd
+```
+
+Nothing was printed when `let` ran; the pipeline's stream became the binding. Parentheses
+around an expression are the same idea at expression scale: `echo (1 + 2)` prints `3`.
+
+### `VAR=value cmd` works, and is scoped to that command
+
+```text
+local://~ > FOO=bar printenv FOO; printenv FOO; echo "after=$status"
+bar
+after=1
+```
+
+The prefix assignment reaches only the command it is written on. Use `set env FOO = bar` for
+the session.
+
+### `alias` and functions
+
+Both exist, and both resolve before native commands and `PATH`:
+
+```text
+local://~ > alias ll = get dir --all
+local://~ > ll | count
 VALUE
-468
-local://~ > $n
+68
+local://~ > fn double(n: Int) { ($n * 2) }
+local://~ > double 4
 VALUE
-0
+8
+local://~ > fn top() { get process | sort memory desc | take 1 }
+local://~ > top | select pid name
+PID   NAME
+8233  claude
 ```
 
-The pipeline ran, printed its result, and `$n` got the exit status. Parentheses around an
-**expression** do give you a value, which covers arithmetic and little else:
-
-```text
-local://~ > echo (1 + 2)
-3
-```
-
-So in v0.2.0, treat pipelines as things that *produce output*, not as things that produce
-values you can stash. Keep the whole computation in one pipeline — which is how the shell wants
-you to write anyway.
-
-### No `VAR=value cmd` prefix
-
-```text
-local://~ > FOO=bar env
-ono: Ono-Sendai-E0101 command not found: FOO=bar
-```
-
-Prefix assignments are not in the grammar. Use `set env FOO = bar` for the session, or the
-`env` program for one command: `env FOO=bar some-command`.
-
-### No `alias`, no callable functions (yet)
-
-`fn` parses and `alias` does not exist at all. You can declare a function; you cannot call one.
-The shell says so plainly rather than pretending:
-
-```text
-local://~ > fn double(n) { $n * 2 }
-local://~ > echo (double(4))
-ono: Ono-Sendai-E0101 no function to call at 6..14
-  user functions arrive with the module system of spec §19.6
-```
-
-Keep your helper shell functions in bash for now. See
-[What Is Not Built Yet](What-Is-Not-Built-Yet).
+Two things differ from bash. A function is called *as a command* — `double 4`, not
+`double(4)`; `now()` is the only call an expression accepts. And an untyped parameter arrives
+as a word, so `fn double(n) { ($n * 2) }` fails with `cannot multiply string and int` — type
+the parameter (`n: Int`) when you mean a number. See [Scripting](Scripting).
 
 ### `<` and `>` mean two things, and the shell knows which
 
@@ -166,6 +172,7 @@ curl -s https://example.com/api | from json | where status == "open"
 | `ps aux --sort=-rss \| head -10` | `get process \| sort memory desc \| take 10` |
 | `pgrep -u root \| wc -l` | `get process \| where user.name == "root" \| count` |
 | `kill 1234` | `stop process 1234` |
+| `kill -TERM 1234` from a pipeline | `get process 1234 \| send signal SIGTERM` |
 | `kill -9 1234` | `kill process 1234 --signal SIGKILL` |
 | `ls -la /etc` | `get dir /etc --all` |
 | `find /etc -name '*.conf'` | `find file /etc --name "*.conf"` |
@@ -178,9 +185,18 @@ curl -s https://example.com/api | from json | where status == "open"
 | `systemctl list-units --type=service` | `get service` |
 | `systemctl restart nginx` | `restart service nginx` |
 | `systemctl status nginx` | `get service nginx \| inspect` |
+| `cat file` | `read file file --encoding utf-8` |
+| `cp a b` / `mv a b` / `rm a` | `copy file a b` / `move file a b` / `remove file a` |
+| `chmod 600 f` | `set file f --mode 0600` |
+| `tail -f app.log` | `tail file app.log` |
 | `mount` | `get mount` |
 | `df -h` | `get filesystem` |
 | `id` / `getent passwd` | `get user` |
+| `lsblk` | `get device --kind block` |
+| `journalctl -p err` | `get log --level error` |
+| `journalctl -f` | `tail journal` |
+| `getent hosts x` / `dig x` | `resolve dns x` |
+| `nc -z host 22` | `test port host 22` |
 | `env` | `get env` |
 | `export FOO=bar` | `set env FOO = bar` |
 | `unset FOO` | `remove env FOO` |
@@ -188,16 +204,17 @@ curl -s https://example.com/api | from json | where status == "open"
 | `lsof -p 1` | `trace process 1` |
 | `type ls` | `explain ls` |
 | `man`-ish | `help get process` |
+| `type ls` | `resolve command ls` |
 
-Commands in that table are the ones that actually run in v0.2.0. Several obvious neighbours —
-`read file`, `write file`, `copy file`, `remove file`, `resolve dns`, `test port` — are declared
-but not implemented, so keep using `cat`, `cp` and `rm`. They work fine; they are just text.
+Every command in that table runs in this build. `cat`, `cp` and `rm` still work too; they are
+just text.
 
 ## Things to keep in bash for now
 
-- Your prompt customisation, completions and `.bashrc` logic. Ono's config file is a different
-  language and, in v0.2.0, a much smaller one. [Configuration](Configuration)
-- Anything that needs command substitution or callable functions.
+- Your prompt customisation and `.bashrc` logic. Ono's config file is a different language, and
+  no prompt style or theme reads a setting yet. [Configuration](Configuration)
+- Loops with a hand-rolled counter: a `let` inside a `while` block does not rebind the outer
+  variable in this build, so the loop never ends. `for x in [...]` is fine.
 - Scripts you cannot afford to port. `#!/bin/bash` keeps working, and `ono` runs them like any
   other program.
 
@@ -208,6 +225,8 @@ but not implemented, so keep using `cat`, `cp` and `rm`. They work fine; they ar
 - `watch process` instead of `watch -n1 ps aux`, because rows update rather than the screen
   flashing.
 - `trace process <pid>` the next time you want to know what a process has open.
+- `let hot = get process | where memory > 1GiB` and then `$hot | …` — a variable that holds
+  processes, not the text of a table.
 
 ---
 

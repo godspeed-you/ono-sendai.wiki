@@ -13,12 +13,12 @@ output was parsed in the making of this page.
 | `watch socket` | works | live socket lifecycle |
 | `trace socket` | works | socket → process → service |
 | `trace connection` | works | |
-| `watch interface`, `watch route` | declared | |
-| `trace interface`, `trace route` | declared | |
-| `enter interface`, `enter socket` | declared | |
-| `resolve dns` | declared | use `dig` / `getent hosts` |
-| `test port` | declared | use `nc -z` |
-| `stop socket`, `set/add/remove interface`, `add/remove/set route` | declared | use `ip` |
+| `watch interface`, `watch route` | works | polled snapshots and changes |
+| `trace interface`, `trace route` | works | routes, neighbours, bound sockets; via |
+| `enter interface`, `enter socket` | works | object contexts |
+| `resolve dns` | works | the system resolver (`--server` is refused) |
+| `test port` | works | a TCP probe with timing and error |
+| `stop socket`, `set/add/remove interface`, `start/stop interface`, `add/remove/set route` | works | over rtnetlink / sock_diag; need `CAP_NET_ADMIN` |
 
 ## Sockets
 
@@ -43,29 +43,25 @@ get socket --listening | select local.port protocol state
 get socket --listening | select local.port protocol | sort port
 ```
 
-### Two sharp edges around ports
+### Ports in predicates
 
-**Filter with the selector, not with `where`.** Endpoint refs do not resolve reliably inside a
-predicate — `get socket | where local.port == 22` answers 0 even when port 22 is listening. The
-port selector does work:
+Both spellings work — the port selector and a predicate over the endpoint:
 
 ```text
 local://~ > get socket 22 | select local.port protocol state
 PORT  PROTOCOL  STATE
 22    tcp       listen
-22    tcp       established
+22    tcp       listen
+
+local://~ > get socket | where local.port == 22 | select local.port protocol state
+PORT  PROTOCOL  STATE
+22    tcp       listen
+22    tcp       listen
 ```
 
-**A port is not an integer.** `port` is a semantic scalar, so comparing it to a number is a type
-error rather than a silent coercion:
-
-```text
-local://~ > get socket --listening | select local.port | where port > 1000
-ono: Ono-Sendai-E0201 cannot compare port and int
-```
-
-That is the type system being right and inconvenient at the same time. Use the selector, or
-filter on something else — `protocol`, `state`, the owning process.
+`port` is a semantic scalar, and it compares against an integer — `where port > 1000` and
+`where local.port == 22` are ordinary comparisons, not type errors. A field the endpoint does
+not have is still refused before anything is enumerated.
 
 ## Connections
 
@@ -114,47 +110,132 @@ ADDRESS       MAC                INTERFACE  STATE
 192.168.0.1   1c:ed:6f:3f:75:12  eth0       reachable
 ```
 
-A `null` destination is the default route. `get route` declares `--table` and `--family`;
-like most provider options in v0.2.0 they are accepted and ignored, so filter with `where`.
+A `null` destination is the default route. `get route --table <name>` reads another routing
+table (`local`, `main`, …), `--family inet|inet6` restricts the address family, and
+`--interface <name>` is what `enter interface` fills in — all three are honoured.
 
 ```text
 get route | where destination == null | select gateway interface
+get route --table local | count
+get route --family inet6 | count
 get neighbor | where state == "reachable" | select address mac interface
 ```
 
-## Watching sockets
+## Names and reachability
+
+```text
+local://~ > resolve dns localhost
+NAME       TYPE  ADDRESS
+localhost  A     127.0.0.1
+
+local://~ > resolve dns 127.0.0.1 | select type name address | to json
+[{"address":"127.0.0.1","name":"localhost","type":"PTR"}]
+
+local://~ > test port 127.0.0.1 22
+HOST       PORT  PROTOCOL  REACHABLE  DURATION  ERROR
+127.0.0.1    22  tcp       true          143us  null
+
+local://~ > test port 127.0.0.1 1
+HOST       PORT  PROTOCOL  REACHABLE  DURATION  ERROR
+127.0.0.1     1  tcp       false          74us  Connection refused (os error ...
+```
+
+`resolve dns <name|address> [--type A|AAAA|…]` asks the resolver every program on this machine
+uses — `resolv.conf` and NSS — and an address performs a reverse lookup. `--server <ip>` is
+declared and refused honestly as `provider.unsupported` (E0402): a DNS client that talks to a
+particular nameserver is on the board, not in this build. A name nothing answers to is a
+structured error, not an empty list.
+
+`test port <host> <port> [--timeout] [--protocol]` is a TCP connect with timing. A closed port
+is `reachable: false` with the error text in the row and exit status **0** — the probe answered;
+it is the port that did not.
+
+## Changing the network
+
+```text
+local://~ > add route 10.99.0.0/24 --gateway 127.0.0.1 --interface lo | to json
+[{"changed":false,"error":{"code":"Ono-Sendai-E0302","help":"NETLINK_ROUTE needs CAP_NET_ADMIN
+for this; `explain` reports the privilege a command needs before it runs", …,
+"name":"io.permission_denied", …},"operation":"ono.route.add","status":"failed",
+"target":"ono.route/1[10.99.0.0/24]"}]
+```
+
+`add/remove/set route`, `add/remove/set interface`, `start/stop interface` and `stop socket`
+are real requests over rtnetlink and `sock_diag`. Unprivileged, the kernel refuses each with
+`EPERM`, which arrives as one `failed` row per target with `io.permission_denied` and exit
+status 1 — nothing is changed, and `get route` afterwards proves it. That refusal is what the
+acceptance suite proves; the privileged success paths are not exercised there. `set interface`
+without a property is refused before anything is resolved (`name what should change: --mtu,
+--up`), and `stop socket` is destructive, so in a script it needs `--confirm`:
+
+```text
+local://~ > get socket --listening | take 1 | stop socket
+ono: Ono-Sendai-E0701 `stop socket` is destructive and was not confirmed
+  nothing was changed. Write `stop socket --confirm` to act (spec §17.4)
+```
+
+## Watching
 
 ```text
 watch socket
 watch socket --every 1s | to json
+watch interface | take 1 | to json
+watch route | take 1 | select kind source | to json
 ```
 
-Events carry `kind`, `at`, the socket and the changed fields, exactly like process events. See
-[Live Watching](Live-Watching).
+Events carry `kind`, `at`, the object (`socket`, `interface`, `route`) and the changed fields,
+exactly like process events; every one says `source: poll`. `watch interface` and `watch route`
+take no `--every` — the interval is the runtime's default. See [Live Watching](Live-Watching).
 
 ## Tracing
 
 ```text
-local://~ > trace socket
-tcp/127.0.0.1:631
+local://~ > trace socket --port 22
+tcp/:22
 
-local://~ > get socket | where local.port == 5432 | trace socket
+local://~ > get connection | where state == "established" | take 1 | trace connection
+tcp/192.168.0.167:34352
++-- owner -> process/8233 claude
+|   +-- parent -> process/8063 bash
+
+local://~ > trace interface lo
+lo
++-- route -> route/local
+|   +-- via -> lo (already shown)
++-- neighbor -> neighbor/0.0.0.0
+
+local://~ > trace route 127.0.0.0/8
+route/local
++-- via -> lo
 ```
 
 `trace socket` and `trace connection` resolve a socket to its owning process, its service and
-its peer. Both declare option filters — `--port` and `--remote` — and both **ignore them in
-v0.2.0**, so feed the socket in through the pipeline instead of naming it in an option.
+its peer; `trace socket --port <n>` is honoured. A socket owned by another user shows the node
+and no `owner` edge — `/proc/<pid>/fd` is not yours to read, and the graph records that under
+`ono.graph.failures` instead of guessing. `trace interface` draws the routes, neighbours and
+bound sockets of an interface; `trace route <destination>` the interface it goes via. The
+route selector is a network, so the default route (destination `null`) is reached through the
+pipeline: `get route | where destination == null | take 1 | trace route`. One rough edge:
+`trace connection --remote <ip>` without a piped connection answers "no connection answers to
+``" instead of finding the connections to that peer.
 
-## What is missing, and what to use instead
+## Standing inside an interface or a socket
 
 ```text
-resolve dns example.com      →  dig +short example.com   /   getent hosts example.com
-test port db.internal 5432   →  nc -z db.internal 5432
-ip addr add …                →  ip addr add …            (Ono has no mutating network verbs)
+local://~ > enter interface lo
+local://interface/lo > get route | count
+VALUE
+4
+local://interface/lo > leave
+local://~ > enter socket 22
+local://socket/0.0.0.0:22 > get socket | select local | to json
+[{"local":{"address":"0.0.0.0","host":null,"path":null,"port":22}},{"local":{"address":"::","host":null,"path":null,"port":22}}]
 ```
 
-`get host` and the whole host-probing family belong to [Remote Links](Remote-Links) and are
-also declared-only in this build.
+`get route` inside an interface frame is `get route --interface lo`. A command the frame cannot
+narrow — `get socket` inside `enter interface lo` — is refused rather than widened. See
+[Context and Navigation](Context-and-Navigation). `get host` and the host-probing family belong
+to [Remote Links](Remote-Links).
 
 ## Recipes
 
@@ -173,6 +254,12 @@ get interface | where state == "up" | select name addresses
 
 # the default gateway
 get route | where destination == null | select gateway interface
+
+# is the database reachable from here, and how fast
+test port db.internal 5432 --timeout 2s
+
+# what does this name resolve to
+resolve dns example.com --type A
 ```
 
 ---

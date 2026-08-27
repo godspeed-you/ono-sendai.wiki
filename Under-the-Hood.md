@@ -1,7 +1,9 @@
 # Under the Hood
 
 For the people who want to read along with the project rather than just use it. Everything
-below lives in the [repository](https://github.com/godspeed-you/ono-sendai) on `main`.
+below lives in the [repository](https://github.com/godspeed-you/ono-sendai). This wiki
+documents the `implementation` branch after the run of 2026-08-27; `main` still carries the
+v0.2.0 release, and `ono --version` prints `0.2.0` on both.
 
 ## The documents that matter
 
@@ -11,7 +13,7 @@ below lives in the [repository](https://github.com/godspeed-you/ono-sendai) on `
 | `docs/ono_sendai_shell_spec_v0.3_external_command_adapters.md` | an enhancement layered on it, for a later tranche |
 | `docs/spec/` | the machine-readable contracts: commands, schemas, verbs, targets, errors, capabilities, grammar |
 | `docs/reference/` | generated from `docs/spec/` — every command, verb, target, schema, error, capability |
-| `docs/decisions/` | 41 architecture decision records |
+| `docs/decisions/` | 106 architecture decision records, ADR-0001 … ADR-0117 |
 | `docs/ACCEPTANCE.md` | what "finished" means, in boxes a script can check |
 | `docs/STATE.md` | the work board, including the post-release backlog |
 | `AGENTS.md` | the contract the development agents work under |
@@ -43,8 +45,10 @@ it, which is why they cannot drift.
   phase: C
 ```
 
-It also explains this wiki's recurring theme: a contract can exist without an implementation,
-and the shell says so out loud rather than hiding the command.
+It also explains how the project caught up with itself: every command the contract declared
+and the v0.2.0 release did not build got an outcome test first — 329 of them, in the
+`*_missing.rs` suites under `crates/ono-cli/tests/` — and the run of 2026-08-27 turned them
+green family by family. The test files stay as the executable record of what "works" means.
 
 ## The ADRs worth reading
 
@@ -68,10 +72,19 @@ Each one records a decision the specification did not fix, why, and what test pi
 | 0036/0037 | remote provider projection, and ssh as the first transport |
 | 0050 | the `view` command |
 | 0051 | plugins at the shell boundary |
+| 0069–0071 | `let` captures a pipeline, functions and aliases, the last language gaps |
+| 0072–0074 | `tail`/`join`/`diff`, narrow-terminal stacking, field completion |
+| 0075/0076 | `enter` for every provider-served target, and the implicit-selector seam |
+| 0081–0083 | globs for native selectors, file mutations, `read`/`tail file` |
+| 0088 | network write paths over netlink |
+| 0094 | the typed settings catalogue and configuration layers |
+| 0103–0106 | links and hosts as objects, agentless visibility |
+| 0107–0111 | the KUANG/11 management surface as records |
+| 0112–0115 | the container engine API and the dpkg machine formats |
 
 ## The architecture
 
-22 crates, roughly in dependency order:
+25 crates, roughly in dependency order:
 
 ```text
 ono-core         codes, names, the smallest shared vocabulary
@@ -85,7 +98,8 @@ ono-editor       the line editor and its latency budget
 ono-graph        graph values for trace
 ono-history      the semantic history
 ono-provider-api the provider trait, capabilities, snapshot/subscribe/watch
-ono-provider-linux / -netlink / -systemd
+ono-provider-linux / -netlink / -systemd / -net / -container
+ono-adapter      the external-command adapters of the v0.3 enhancement
 ono-protocol     the link protocol, handshake, trust
 ono-remote       both ends of a link, and the ssh transport
 ono-kuang-protocol / -supervisor / -sdk / -testhost
@@ -93,7 +107,7 @@ ono-testkit      the test harness
 ono-cli          the `ono` binary
 ```
 
-Roughly 1 400 outcome tests across the workspace.
+Roughly 2 000 outcome tests across the workspace.
 
 ## The gate
 
@@ -105,17 +119,22 @@ scripts/release-check.sh   # both, plus the release checklist
 
 The middle one is the interesting one: it builds a clean Debian image, installs `ono` as an
 unprivileged user's login shell, cuts the network, and asks the binary to prove each advertised
-capability against a process table nobody tuned for the test — 35 cases, from "a person can do
+capability against a process table nobody tuned for the test — 67 cases, from "a person can do
 ordinary work in ono instead of bash" through hostile filenames, live watches, a remote link
-against a real child agent, and a KUANG/11 package loaded under the broker.
+against a real child agent, a KUANG/11 package installed, granted, audited and removed, and the
+adapters of the v0.3 enhancement. All 67 pass, and `scripts/release-check.sh` is green on the
+branch.
 
 `scripts/gate.sh` refuses to run on `main` unless you set `ONO_ALLOW_MAIN=1`, because
 implementation belongs on the `implementation` branch.
 
 ## Branches and tags
 
-- `main` — the released product, the specification, the harness. Releases are tagged from here.
-- `implementation` — where work happens; promoted to `main` deliberately, by a human.
+- `main` — the released product (`v0.2.0`), the specification, the harness. Releases are
+  tagged from here.
+- `implementation` — where work happens; promoted to `main` deliberately, by a human. This
+  wiki documents it as of 2026-08-27, after every declared command was built; whether and when
+  that becomes a release is the user's call.
 - `phase-a` … `phase-j` — one annotated tag per completed phase, so the tree after each phase
   stays findable.
 
@@ -124,8 +143,8 @@ git tag -n99 phase-c            # what Phase C delivered, and what proves it
 git switch --detach phase-c     # the tree exactly as that phase left it
 ```
 
-If you build from `implementation` you may get more than this wiki documents — and also
-whatever was mid-flight.
+If you build from `main` you get the v0.2.0 release, which is smaller than this wiki
+documents — 56 of the 170 commands. Build from `implementation` for what these pages show.
 
 ## How it was built
 
@@ -135,9 +154,10 @@ an ADR, and the run ends when `release-check.sh` passes rather than when someone
 victory.
 
 That is also the honest context for this wiki's favourite subject. The contract-first approach
-produced a very complete design and a partial implementation, and the shell was built to be
-candid about which is which — `declared but this build implements nothing for it` is a feature
-of that discipline, not an accident.
+produced a very complete design first and a partial implementation (v0.2.0), and the shell
+was built to be candid about which is which. The same discipline closed the gap: a RED suite
+per family, then the increments that turned it green. What remains is depth — polling where
+subscriptions belong, privileged paths proven only by their refusal — and the board says so.
 
 ## Performance, treated as a product feature
 

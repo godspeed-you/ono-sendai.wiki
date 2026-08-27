@@ -1,6 +1,7 @@
 # Recipes
 
-Things that work today, tested against v0.2.0. Steal freely.
+Things that work today, each one run against the `implementation` branch after the 2026-08-27
+run (`ono --version` still says 0.2.0). Steal freely.
 
 ## Triage a machine you just logged into
 
@@ -130,8 +131,19 @@ find file /var/log | each size | reduce ($acc + @) --initial 0B
 # by extension
 find file . | where name ~= /\.log$/ | select path size
 
-# most recently touched (time comparison is not available; sorting is)
+# touched in the last day
+find file /etc | where modified > now() - 1d | select path modified
+
+# most recently touched
 find file /etc | sort modified desc | take 10 | select path modified
+
+# copy, rename, chmod, delete — one row per target, exit 1 if any row failed
+copy file notes.md notes.bak
+set file notes.bak --mode 0600
+remove file *.bak
+
+# follow a log; --lines first, then whatever is appended
+tail file /var/log/syslog --lines 20 | take 40
 
 # symlinks and their targets
 get dir /etc | where kind == "symlink" | select name target
@@ -143,7 +155,33 @@ get dir /etc | where kind == "symlink" | select name target
 get user | where shell !~= /nologin|false/ | select uid name shell home
 get group | where "you" in members | select name members
 get process | group user.name
+get session | select id user type state
 get env | where name ~= /^ONO_/ | select name value
+```
+
+## Logs
+
+```text
+get log --level error | take 20 | select timestamp unit message
+get journal --boot 0 | where priority <= 3 | select identifier message
+get journal --since (now() - 1h) | count
+tail journal --lines 10 | take 20
+```
+
+## Packages and devices
+
+```text
+get package bash | select name version installed
+get package | where installed == true | count
+find package vim | take 5 | select name description
+get device --kind block | where size > 1GiB | select path size
+```
+
+## Name and port checks
+
+```text
+resolve dns localhost | select type address
+test port 127.0.0.1 22 | select reachable duration error
 ```
 
 ## Getting data out
@@ -171,8 +209,10 @@ podman ps --format json | from json | select Names State
 get command | group verb
 get command | where verb == "trace" | select spelling summary
 get command | where privilege == "elevated" | select spelling
-get command | where phase == "planned" | count
+get command | where stability == "experimental" | select spelling
+resolve command ls
 find command socket
+get config
 help capabilities
 ```
 
@@ -198,6 +238,17 @@ get process | sort memory desc | take 5
 @3 | stop process
 ```
 
+## What appeared or vanished between two moments
+
+```text
+let before = get process | select pid name
+sleep 10
+get process | select pid name | diff $before --identity [pid] | where change != "changed"
+```
+
+(`changed` rows are not trustworthy over live data in this build — every object reports one —
+which is why the recipe drops them; see [Data Transforms](Data-Transforms).)
+
 ## A health-check script
 
 ```ono
@@ -214,6 +265,9 @@ get process | sort memory desc | take 5 | select pid name memory
 
 echo "listening ports:"
 get socket --listening | select local.port protocol | sort port
+
+echo "errors in the last hour:"
+get log --level error --since (now() - 1h) | select timestamp unit message
 ```
 
 ---

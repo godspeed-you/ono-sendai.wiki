@@ -4,13 +4,16 @@
 anything up. Every edge came from a real observation, and the ones that were inferred rather
 than observed say so.
 
-| Command | Status |
-|---|---|
-| `trace process` | works |
-| `trace service` | works |
-| `trace socket` | works |
-| `trace connection` | works |
-| `trace file`, `trace user`, `trace mount`, `trace interface`, `trace route`, `trace host`, `trace link` | declared |
+| Command | Status | Options |
+|---|---|---|
+| `trace process` | works | `--depth`, `--relations` |
+| `trace service` | works | `--depth`, `--relations` |
+| `trace socket` | works | `--port` |
+| `trace connection` | works | `--remote` |
+| `trace file` | works | `--users` |
+| `trace user`, `trace mount`, `trace interface`, `trace route` | works | none |
+| `trace host`, `trace link` | works | none — see [Remote Links](Remote-Links) |
+| `trace container` | works | the `image` edge only; needs a running container |
 
 ## Using it
 
@@ -26,10 +29,33 @@ local://~ > trace process 1 --depth 1
 local://~ > get process | where name == "sshd" | trace process
 local://~ > trace service ssh.service
 local://~ > get socket 22 | trace socket
+local://~ > trace file /dev/null
+/dev/null
++-- holder -> process/5843 dbus-daemon
+|   +-- parent -> process/5821 systemd
+
+local://~ > trace user root
+root
++-- runs -> process/1 systemd
+
+local://~ > trace mount /
+/
++-- backed-by -> /dev/sda2
++-- filesystem -> filesystem/5d6c1406-0b18-4cb7-8f0b-2a6aec04847e
++-- root -> process/5843 dbus-daemon
+
+local://~ > trace interface lo
+lo
++-- route -> route/local
+|   +-- via -> lo (already shown)
++-- neighbor -> neighbor/0.0.0.0
 ```
 
-`--depth <int>` limits the hops and genuinely works. `--relations <list>` is meant to restrict
-the edge kinds. Cycles are marked `(already shown)` instead of looping forever.
+`--depth <int>` limits the hops on `trace process` and `trace service`; the other targets take
+no depth and stop at the graph's own limits. `--relations <list>` restricts the edge kinds.
+Cycles are marked `(already shown)` instead of looping forever. A file nobody holds open
+(`trace file /etc/hostname`) is a graph of one node and no edges — which is the answer, not a
+failure.
 
 `trace process 1 | view tree` gives you the same graph with arrow keys, and the node you leave
 on becomes `@`.
@@ -48,14 +74,24 @@ trace process 1 | to json --pretty
 | `ono.graph.truncation` | why the graph stopped growing |
 | `ono.graph.failures` | what could not be read, with the error |
 
-The relations you will actually meet in v0.2.0:
+The relations you will actually meet:
 
-| Relation | Provider | Confidence |
+| Relation | Provider | From |
 |---|---|---|
-| `child` / `parent` | `linux.process-tree` | exact |
-| `connects` | `linux.process-sockets` | exact |
-| `listens` | `linux.process-sockets` | exact |
-| `owns` | `linux.service-processes` | exact |
+| `child` / `parent` | `linux.process-tree` | `trace process`, and every graph that reaches a process |
+| `connects` / `listens` | `linux.process-sockets` | a process's sockets |
+| `opens` / `reads` / `writes` | `linux.open-files` | a process's open files |
+| `owner` | `linux.socket-owners` | `trace socket`, `trace connection` |
+| `owns` | `linux.service-processes` | `trace service` |
+| `holder` | `linux.file-holders` | `trace file` |
+| `runs` / `primary-group` | `linux.user-processes`, `linux.user-groups` | `trace user` |
+| `backed-by` / `filesystem` / `root` / `cwd` | `linux.mount-devices`, `linux.mount-filesystems`, `linux.mount-users` | `trace mount` |
+| `route` / `neighbor` / `bound` / `via` | `linux.interface-routes`, `linux.interface-sockets`, `linux.route-interfaces` | `trace interface`, `trace route` |
+| `offers` | the link | `trace link`, `trace host` |
+
+Every one of them is `confidence: exact`. Not drawn yet, and said so on the project's board:
+a mount's propagation peers, and a container's namespaces, cgroups, mounts and processes
+(`trace container` has only the `image` edge).
 
 ## Exact versus inferred
 
@@ -99,6 +135,9 @@ lsof -p 1                     →  trace process 1
 pstree -p                     →  trace process 1
 ss -ltnp + guesswork          →  get socket 22 | trace socket
 systemctl status + ps         →  trace service nginx
+lsof /var/log/syslog          →  trace file /var/log/syslog
+findmnt + fuser -m            →  trace mount /
+ip route get + ip neigh       →  trace interface eth0
 ```
 
 The difference is that the output is a graph value. You can serialise it, render it as a tree,
@@ -125,6 +164,12 @@ trace process 1 | view tree
 
 # hand the graph to something else
 trace service nginx | to json > nginx-graph.json
+
+# who has this file open
+trace file /var/log/syslog --users
+
+# what is on this mount, and what backs it
+trace mount /home
 ```
 
 ---

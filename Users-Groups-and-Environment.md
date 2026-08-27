@@ -1,7 +1,8 @@
 # Users, Groups and Environment
 
-Three small families that mostly answer questions you would otherwise ask `getent`, `id` and
-`env`. Reading works; account management does not.
+Three small families that mostly answer questions you would otherwise ask `getent`, `id`,
+`loginctl` and `env`. Account management goes through the shadow-utils tools, read by exit
+status only — and, unprivileged, answers a structured refusal.
 
 | Command | Status | Notes |
 |---|---|---|
@@ -10,10 +11,10 @@ Three small families that mostly answer questions you would otherwise ask `geten
 | `get env` | works | the environment as records |
 | `set env` | works | a shell builtin |
 | `remove env` | works | a shell builtin |
-| `get session` | declared | no provider answers `session` in this build |
-| `add/remove/set user`, `add/remove/set group` | declared | use `useradd` and friends |
-| `watch user`, `watch group`, `trace user` | declared | |
-| `enter user`, `enter group` | declared | |
+| `get session` | works | from systemd-logind over D-Bus |
+| `add/remove/set user`, `add/remove/set group` | works | through `useradd` and friends; need root |
+| `watch user`, `watch group`, `trace user` | works | |
+| `enter user`, `enter group` | works | object contexts |
 
 ## Users
 
@@ -28,8 +29,15 @@ local://~ > get user root
 local://~ > get user | where shell !~= /nologin|false/ | select uid name shell
 ```
 
-The name selector works. The numeric one does not: `get user 0` returns nothing rather than
-root, and the same goes for `get group 0`. Resolve by name, or filter with `where uid == 0`.
+Both selectors resolve — the name and the number:
+
+```text
+local://~ > get user 0
+UID  NAME  HOME   SHELL
+  0  root  /root  /bin/bash
+```
+
+`get group 0` is `root` the same way.
 
 `ono.user/1` carries `uid`, `name`, `primary_group` (a `ref<ono.group/1>`), `home`, `shell` and
 `gecos`. Identity is the `uid`, so a user whose name cannot be resolved still arrives as a
@@ -84,34 +92,83 @@ first and the environment second.
 local://~ > set env FOO = bar
 local://~ > echo $FOO
 bar
-local://~ > get env | where name == "FOO"
-NAME  VALUE  EXPORTED
-FOO   bar    true
-
+local://~ > printenv FOO
+bar
 local://~ > remove env FOO
 local://~ > echo "[$FOO]"
 []
 ```
 
 `set env` and `remove env` are shell builtins rather than provider commands, because the
-environment is the session's. `set` and `remove` with any *other* target report
-`resolve.target_not_found` — that is the builtin claiming the name, not the registry being
-confused:
+environment is the session's. `set` and `remove` with any other target — `set file`,
+`set service`, `remove user` — go to the registry like every other command.
 
-```text
-local://~ > set file /etc/hostname --mode 0644
-ono: Ono-Sendai-E0102 `set` has no target `file`
-  `set env` and `set config` are the targets phase A carries
-```
+One rough edge: a variable set with `set env` reaches `$FOO` and child processes, but
+`get env FOO` in the same session answers nothing — `get env` reads the environment the shell
+started with. Read what you set through `$FOO` until that is fixed.
 
 ## Sessions
 
 ```text
 local://~ > get session
-ono: Ono-Sendai-E0102 no provider answers `session`
+ID  USER                  SEAT   TTY   TYPE         STATE   SINCE
+2   ono.user/1 {uid: ...  null   null  unspecified  active  2026-08-27 15:37:...
+1   ono.user/1 {uid: ...  seat0  tty2  wayland      active  2026-08-27 15:37:...
+
+local://~ > get session --user william | select id type state
 ```
 
-Declared, contracted, and without a provider in this build. `loginctl` is over there.
+`ono.session/1` comes from systemd-logind over D-Bus: `id`, `user`, `seat`, `tty`, `type`,
+`class`, `state`, `since`, `leader`, `service`, `scope`, `remote` and `remote_host`. A machine
+without logind answers `provider.unavailable` (E0401) with the reason — never "nobody is logged
+in".
+
+## Account management
+
+```text
+local://~ > add user testuser-ono --shell /bin/false
+TARGET                    OPERATION     STATUS  CHANGED  DURATION
+ono.user/1[testuser-ono]  ono.user.add  failed  false       116us
+
+local://~ > add user testuser-ono --shell /bin/false | to json
+[{"changed":false,"error":{"code":"Ono-Sendai-E0302","help":"`useradd --shell /bin/false
+testuser-ono` is what would run; elevate explicitly (spec §17.2) rather than re-running blind",
+…,"name":"io.permission_denied", …},"message":"changing the account database needs root, and
+this shell runs as uid 1000","operation":"ono.user.add","status":"failed", …}]
+```
+
+`add user <name> [--uid] [--home] [--shell] [--group]`, `set user <name> [--shell] [--home]
+[--group]`, `remove user <name>`, and `add/remove/set group` (`--gid`; `--member <user>` adds or
+removes a membership instead of creating or deleting the group) run `useradd`, `usermod`,
+`userdel`, `groupadd`, `groupmod`, `groupdel` and `gpasswd`, read by exit status. Unprivileged,
+each is one `failed` row before anything runs, with the exact command that would have run in
+the help text, and the exit status is 1; the account database is provably untouched. That is
+what the acceptance suite proves — the privileged success path is unproven there. A `set` with
+nothing to set is refused first (`name what should change: --shell, --home, --group`), and
+removing an account that is not there is `io.not_found` naming it.
+
+## Tracing, entering, watching
+
+```text
+local://~ > trace user root
+root
++-- runs -> process/1 systemd
+|   +-- child -> process/399 systemd-journal
+
+local://~ > enter user root
+local://user/root > get process | count
+VALUE
+154
+local://user/root > leave
+
+local://~ > watch user | take 1 | select kind source | to json
+[{"kind":"snapshot","source":"poll"}]
+```
+
+`trace user` draws the processes a user runs and the primary group (`runs`, `primary-group`);
+it takes no `--depth`. Inside `enter user root`, `get process` is `get process --user root`;
+inside `enter group root` only commands with a group to narrow by have a meaning — `get user`
+there is refused, not widened. `watch user` and `watch group` poll the account database.
 
 ## Recipes
 
@@ -130,6 +187,9 @@ get env | where name ~= /^ONO_/ | select name value
 
 # does PATH contain what I think it does
 get env PATH | to text --field value
+
+# who is logged in, and how
+get session | select id user seat type state
 ```
 
 ---

@@ -73,8 +73,8 @@ echo (1 + 2)                   # a parenthesised expression inside a words-mode 
 where name == "systemd"        # a quoted string is a word wherever a word is expected
 ```
 
-The grammar also allows a *pipeline* inside those parentheses, but v0.2.0 does not capture its
-values — see the sharp edges below.
+A *pipeline* inside those parentheses is its values: `echo (get process | count)` prints the
+count, and `"$(echo hi)"` inside a string is the same capture spelled the bash way.
 
 ## Expressions
 
@@ -198,11 +198,21 @@ let name = "postgres"
 
 `let` is the only binding form; rebinding is another `let`.
 
-**`let` does not capture a pipeline's values in v0.2.0.** Write
-`let hot = get process | where memory > 1GiB` and the pipeline runs, prints its table, and
-binds `$hot` to the *exit status*. Bind literals and expressions; keep object work inside one
-pipeline. `$NAME` resolves the shell binding
-first and the environment second; `$env.NAME` skips straight to the environment.
+**`let` captures a pipeline's values.** Nothing is printed; the stream is the binding, and the
+objects stay objects:
+
+```text
+local://~ > let hot = get process | where pid == 1
+local://~ > $hot | select pid name
+PID  NAME
+1    systemd
+local://~ > let n = get process | count
+local://~ > echo $n
+381
+```
+
+`$NAME` resolves the shell binding first and the environment second; `$env.NAME` skips straight
+to the environment.
 
 ```text
 $status     the exit status of the last statement
@@ -243,39 +253,61 @@ handled
 ```
 
 `catch` binds the error as an ordinary value; `$err` renders as `code: message`. Digging into
-its fields is unreliable in v0.2.0 — treat the binding as "the error happened, here it is",
-and branch on the code by reading the message for now.
+its fields is unreliable in this build (`echo $err.code` prints nothing) — treat the binding as
+"the error happened, here it is", and branch on the code by reading the message for now.
 
-### Four sharp edges in v0.2.0
+### Functions, `now()`, arithmetic
 
-**A pipeline's values cannot be captured.** Neither `let x = <pipeline>` nor `$( … )` nor
-`( … )` around a pipeline gives you its output — you get the exit status, and the pipeline
-prints as it goes. Parenthesised *expressions* are fine (`echo (1 + 2)` prints `3`).
-
-
-**Arithmetic needs parentheses in statement position.** A statement is a *pipeline*, so
-`let i = $i + 1` binds `$i` and throws the rest away — it does not add. Wrap it:
+**A function is called as a command.** Parameters are declared in parentheses and should be
+typed, because an untyped parameter arrives as a word:
 
 ```text
-let i = ($i + 1)      # correct
-let i = $i + 1        # binds $i, silently ignores `+ 1`
+local://~ > fn double(n: Int) { ($n * 2) }
+local://~ > double 4
+VALUE
+8
+local://~ > fn top() { get process | sort memory desc | take 1 }
+local://~ > top | select pid name
+PID   NAME
+8233  claude
 ```
 
-This makes hand-written `while` counters an excellent way to hang your terminal. Ctrl-C works.
+`echo (double(4))` is refused with `no function to call` — inside an expression, `now()` is
+the only call there is.
 
-**Functions declare but do not call.** See [Coming from Bash](Coming-from-Bash).
+**`now()` is a timestamp, and timestamps are literals.** The specification's
+`where modified < now() - 7d` runs:
 
-**`now()` is not callable.** The specification's lovely `where modified < now() - 7d` does not
-run in this build — `now()` is the only built-in function the spec names and function calls are
-not wired up. Filter on absolute timestamps or use `find`-style options instead.
+```text
+local://~ > echo (now())
+2026-08-27T16:38:18.146453403Z
+local://~ > get file /etc/hostname | where modified < now() - 7d | select path
+PATH
+/etc/hostname
+local://~ > let when = 2026-01-01T00:00:00Z; $when | type | to json
+[{"fields":null,"schema":null,"type":"timestamp"}]
+```
+
+**Arithmetic in statement position works.** `let i = $i + 1` adds; so does `"a" + "b"`.
+
+```text
+local://~ > let i = 1; let i = $i + 1; echo $i
+2
+local://~ > echo ("a" + "b")
+ab
+```
+
+**One sharp edge remains: a `let` inside a block is block-scoped.** `while $i < 3 { echo $i;
+let i = $i + 1 }` prints `0` forever, because the inner `let` never reaches the outer `$i`.
+Use `for x in [...]`; Ctrl-C works.
 
 ## How a name resolves
 
 A head word resolves in exactly this order, first match wins:
 
 1. a language keyword or control form
-2. a user function (declared, not yet callable)
-3. an alias (not implemented in v0.2.0)
+2. a user function
+3. an alias
 4. a native command from the registry, including plugin contributions
 5. the first executable hit on `PATH`
 6. `resolve.command_not_found`, with edit-distance suggestions
@@ -297,8 +329,22 @@ stream of *objects* only binds where objects actually reach it. So `printf 'b\na
 the program `/usr/bin/sort`, and `get process | sort memory` is the transform. `ono:sort` forces
 the transform either way.
 
-`explain <command>` prints which step matched and what was skipped — the resolution order is
-reported by the code, not merely documented next to it.
+`resolve command <word>` reports which step matched, as data:
+
+```text
+local://~ > fn hi() { echo hi }; resolve command hi
+SPELLING  KIND      SUMMARY                            STABILITY
+hi        function  a user function declared at 0..19  null
+local://~ > alias hi = echo hello; resolve command hi
+SPELLING  KIND   SUMMARY                    STABILITY
+hi        alias  an alias for `echo hello`  null
+local://~ > resolve command ls
+SPELLING  KIND      SUMMARY                             STABILITY
+ls        external  an external program at /usr/bin/ls  null
+```
+
+`explain <command>` prints the plan behind the match — the resolution order is reported by the
+code, not merely documented next to it.
 
 ---
 

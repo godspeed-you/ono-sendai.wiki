@@ -1,16 +1,19 @@
 # Storage
 
-Mounts and filesystems, read from the kernel's own mount table rather than from `df` output.
-Two commands work; everything that changes storage is declared only.
+Mounts, filesystems and devices, read from the kernel's own mount table, `/dev` and sysfs rather
+than from `df` or `lsblk` output. Every mutation is attempted for real through the syscalls, the
+fstab or the mount units — and, unprivileged, every one of them answers a structured refusal.
 
 | Command | Status | Notes |
 |---|---|---|
 | `get mount` | works | the mount table with structured options |
 | `get filesystem` | works | capacity, mounted or not |
-| `get device` | declared | no provider answers `device` |
-| `mount filesystem` / `unmount filesystem` | declared | use `mount` / `umount` |
-| `watch mount`, `trace mount`, `enter mount` | declared | |
-| `set/add/remove/start/stop mount` | declared | |
+| `get device` | works | block and character devices from `/dev` and sysfs |
+| `mount filesystem` / `unmount filesystem` | works | `mount(2)` / `umount2(2)`, need `CAP_SYS_ADMIN` |
+| `set mount` | works | remount, needs privilege |
+| `add mount` / `remove mount` | works | persistent definitions, need privilege |
+| `start mount` / `stop mount` | works | mount units through the service manager |
+| `watch mount`, `trace mount`, `enter mount` | works | |
 
 ## Mounts
 
@@ -67,18 +70,90 @@ Watch out for the pseudo-filesystems: plenty of them report a size of zero, so
 while the rest of the stream carries on — which is the intended behaviour, just noisy on a
 machine full of container overlays.
 
-`--mounted` restricts to mounted or unmounted filesystems, and — as with most provider options
-in v0.2.0 — it is accepted and ignored. Filter with `where`.
+`--mounted true` / `--mounted false` restricts to mounted or unmounted filesystems, and is
+honoured: an unmounted filesystem has no `target`, a mounted one always has.
 
 ## Devices
 
 ```text
-local://~ > get device
-ono: Ono-Sendai-E0102 no provider answers `device`
+local://~ > get device --kind block | take 3
+PATH         KIND   MAJOR  MINOR        SIZE  SUBSYSTEM
+/dev/loop0   block      7      0    4.00 KiB  block
+/dev/loop1   block      7      1   66.80 MiB  block
+/dev/loop10  block      7     10  401.98 MiB  block
+
+local://~ > get device | where path == "/dev/null"
+PATH       KIND  MAJOR  MINOR  SIZE  SUBSYSTEM
+/dev/null  char      1      3  null  mem
+
+local://~ > get device | group kind | select key count
+KEY    COUNT
+char   544
+block  25
 ```
 
-The target exists in the registry, the schema is written, and no provider answers it in this
-build. `lsblk` remains excellent.
+`ono.device/1` is `path`, `kind` (`block` or `char`), `major`, `minor`, `size` (null for a
+character device) and `subsystem`. `--kind block|char` restricts the listing. `lsblk` remains
+excellent; this is the same sysfs, as data.
+
+## Mounting and unmounting
+
+```text
+local://~ > mount filesystem tmpfs /tmp/mnt-case --type tmpfs --option size=1m --read-only
+TARGET                           OPERATION             STATUS  CHANGED  DURATION
+ono.filesystem/1[tmpfs, /tmp...  ono.filesystem.mount  failed  false       128us
+
+local://~ > unmount filesystem / | to json
+[{"changed":false,"error":{"code":"Ono-Sendai-E0302","help":"mounting and unmounting need
+CAP_SYS_ADMIN; run this as root, or through a privilege broker the policy admits", …,
+"name":"io.permission_denied", …},"operation":"ono.filesystem.unmount","status":"failed",
+"target":"ono.mount/1[/] /dev/sda2"}]
+```
+
+`mount filesystem <source> <target> [--type] [--option …] [--read-only]` is `mount(2)`, one
+`--option` per mount option rather than one joined string; `unmount filesystem <target>` is
+`umount2(2)`, and takes the mount through the pipeline too (`get mount / | unmount filesystem`).
+Both need `CAP_SYS_ADMIN`, so as an ordinary user each answers one `failed` row with
+`io.permission_denied` and exit status 1 — that refusal is what the acceptance suite proves; the
+privileged success path is not exercised there. A directory that is no mount point is
+`io.not_found`: "nothing is mounted at /tmp/mnt-case".
+
+The remaining verbs follow the same shape and refuse the same way unprivileged:
+
+```text
+set mount / --read-only                     # remount with different options
+add mount tmpfs /tmp/mnt-case --type tmpfs  # a persistent definition
+remove mount /                              # remove a persistent definition
+start mount /                               # activate a mount unit
+stop mount /                                # deactivate one
+```
+
+## Tracing, entering, watching
+
+```text
+local://~ > trace mount /
+/
++-- backed-by -> /dev/sda2
++-- filesystem -> filesystem/5d6c1406-0b18-4cb7-8f0b-2a6aec04847e
++-- root -> process/5843 dbus-daemon
+|   +-- parent -> process/5821 systemd
+```
+
+The device behind the mount, its filesystem, and the processes whose root or working directory
+is on it (`root`, `cwd`). Propagation peers are promised by the contract and not drawn yet.
+`trace mount` takes no `--depth`.
+
+```text
+local://~ > enter mount /
+local://mount// > get mount | select target filesystem
+TARGET  FILESYSTEM
+/       ext4
+local://mount// > watch mount | take 1 | select kind source | to json
+[{"kind":"snapshot","source":"poll"}]
+```
+
+`watch mount` polls the mount table (no `--every` option; the interval is the runtime's
+default) and each event carries the `mount` record. See [Live Watching](Live-Watching).
 
 ## Recipes
 
@@ -94,6 +169,12 @@ get mount | where read_only == true | select target source filesystem
 
 # every tmpfs and what it costs
 get filesystem | where type == "tmpfs" | select target size used
+
+# the block devices and their sizes
+get device --kind block | where size != null | select path size
+
+# what is on this mount
+trace mount /
 ```
 
 ---

@@ -11,16 +11,17 @@ procfs, netlink, NSS, systemd over D-Bus.
 
 Yes, with a caveat. Running programs, pipes, redirection, globbing, job control, PTYs, history
 and completion all work, and the project's acceptance suite proves a full working session with
-`ono` as a login shell. But there are no callable functions, no aliases, no command
-substitution, and your `.bashrc` will not port. Try it in a terminal for a week before you
-`chsh`.
+`ono` as a login shell. Functions, aliases and command substitution work (see
+[Scripting](Scripting)), but the syntax is not POSIX and your `.bashrc` will not port. Try it
+in a terminal for a week before you `chsh`.
 
-**Why does `help` describe commands that do not run?**
+**Does everything `help` describes actually run?**
 
-Because the machine-readable contract is the product surface and the implementation fills in
-behind it. The shell tells you the moment you try:
-`declared but this build implements nothing for it`. See
-[What Is Not Built Yet](What-Is-Not-Built-Yet).
+Yes, as of the `implementation` branch after the 2026-08-27 run: `get command | count` says
+170, `get command | where phase == "planned" | count` says 0, and every one of them answers with
+a real behaviour. What differs from command to command is *depth* — `trace container` knows
+only the image edge, packages come from dpkg/apt only, `tail file` polls. See
+[What Is Not Built Yet](What-Is-Not-Built-Yet) for the honest map.
 
 **Why is `cpu` always null?**
 
@@ -28,11 +29,20 @@ A CPU share is a rate, and one procfs read cannot produce one. The provider says
 than inventing a zero. Two samples exist inside `watch process`, so that is where CPU numbers
 come from.
 
-**Why did my `--user root` filter do nothing?**
+**Does `--user root` actually filter?**
 
-Provider options are accepted and ignored in v0.2.0. Filter with `where` instead. The project
-wants ignoring an option to become impossible; until then, `where` is both the workaround and
-the more expressive tool.
+It does now:
+
+```text
+local://~ > get process --user root | count
+VALUE
+154
+```
+
+`--user`, `--group`, `--tree` on `get process`, the `find file` options, `get route
+--table/--family`, `get filesystem --mounted`, `trace socket --port` and `to --human` all reach
+their provider. `where` remains the more expressive tool when an option does not say what you
+mean.
 
 **Does it work on macOS or BSD?**
 
@@ -68,15 +78,20 @@ through `inspect`.
 
 **How do I run something as root?**
 
-`sudo ono -c '…'`, or run the session as root. There is no persistent elevated context in
-v0.2.0 — the design sketches one with an unmissable prompt, and it is not built.
+`sudo ono -c '…'`, or run the session as root. There is no persistent elevated context in this
+build — the design sketches one with an unmissable prompt, and it is not built. `explain` names
+the privilege a command needs before you run it, and an unprivileged attempt is one `failed`
+row with `io.permission_denied` and exit status 1, never a half-done change.
 
 **Is it safe to run destructive things?**
 
-Safer than you would expect, and not because it nags. A bulk mutation over 10 targets fails
-with `safety.confirmation_required` unless you write `--confirm`; scripts never get a prompt,
-they get the error; and `explain` shows the risk class and privilege before anything runs. Also
-worth knowing: Ono cannot delete files at all in v0.2.0.
+Safer than you would expect, and not because it nags. A bulk mutation over more targets than
+`safety.confirm.bulk_threshold` (100 by default; `set config` changes it) fails with
+`safety.confirmation_required` unless you write `--confirm`; a destructive command such as
+`stop socket` or `remove file` on a glob needs `--confirm` in a script; scripts never get a
+prompt, they get the error; and `explain` shows the risk class and privilege before anything
+runs. Every mutation answers with one row per target, and any `failed` row makes the exit
+status 1.
 
 **Why do my errors repeat once per row?**
 
@@ -87,14 +102,18 @@ process exited while I was reading it" from failing the whole pipeline.
 **What is KUANG/11?**
 
 The extension runtime, named after the icebreaker in *Neuromancer*. Ono is the deck; KUANG/11 is
-what you load into it. In v0.2.0 you can discover and load a package and call its commands as
-`package:command`; everything else in the family is contracts.
+what you load into it. The whole management lifecycle runs — `verify`, `inspect`, `find`,
+`install`, `load`, `grant`/`revoke capability`, `get audit`, `unload`, `set plugin --enabled`,
+`remove` — and a loaded package's commands are called as `package:command`. See
+[Plugins KUANG 11](Plugins-KUANG-11).
 
 **Are the AI features real?**
 
-No. `get assistant`, `ask assistant`, `get model` and the whole model broker are contracts, not
-code. The design rule is worth repeating anyway: no fake intelligence, and the shell never
-guesses destructive intent from vague text.
+The tables are; the intelligence is not. `get assistant`, `get model` and `get finding` answer
+as typed, empty tables, and `ask assistant nobody "hello"` refuses with
+`no loaded assistant answers to `nobody``. No assistant or model provider ships with the shell.
+The design rule is worth repeating anyway: no fake intelligence, and the shell never guesses
+destructive intent from vague text.
 
 **Where is my history?**
 
@@ -109,7 +128,10 @@ they act on* shows up in it. Nothing narrows a mutation invisibly.
 
 **Can I customise the prompt / theme / colours?**
 
-Not yet. `set config` binds values nothing reads in v0.2.0. `NO_COLOR` works.
+Not yet. Configuration is real — `get config` shows every setting with the layer and file that
+set it, and `render.table.max_rows` and `safety.confirm.bulk_threshold` take effect — but no
+prompt style or theme reads a setting in this build. `NO_COLOR` works. See
+[Configuration](Configuration).
 
 **Why is it so fast to start?**
 

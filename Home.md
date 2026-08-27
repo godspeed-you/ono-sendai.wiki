@@ -46,35 +46,41 @@ asserts), [Remote Links](Remote-Links) (other hosts become places too).
 **Something is broken or confusing.** [Errors and Exit Codes](Errors-and-Exit-Codes) and
 [Troubleshooting](Troubleshooting).
 
-**Want the full inventory.** [Command Index](Command-Index) lists every command and says
-plainly whether this build runs it. [What Is Not Built Yet](What-Is-Not-Built-Yet) is the
-other half of that story.
+**Want the full inventory.** [Command Index](Command-Index) lists every command — all 170 run
+in this build. [What Is Not Built Yet](What-Is-Not-Built-Yet) is the other half of that story:
+what is shallow or unproven.
 
 ---
 
 ## The one thing to understand before anything else
 
-Ono ships a **contract** and an **implementation**, and they are not the same size.
+Ono ships a **contract** and an **implementation**, and the contract is written first.
 
 The contract declares 170 commands — the whole designed surface, with schemas, options and
-error codes. The v0.2.0 binary *runs* about 56 of them, plus the shell's own builtins. The rest
-are declared, documented by `help`, visible in `explain`, and honest about themselves the
-moment you try:
+error codes — and `help` and the reference pages are generated from it. When this wiki was
+first written, the binary ran 56 of those. After the run of 2026-08-27 on the `implementation`
+branch it runs all of them:
 
 ```text
-local://~ > read file /etc/hostname
-ono: Ono-Sendai-E0101 `ono.file.read` is declared but this build implements nothing for it
-  `help` lists what this shell can do; the rest is scheduled, not hidden
+local://~ > get command | count
+VALUE
+170
+local://~ > get command | where phase == "planned" | count
+VALUE
+0
+local://~ > read file /etc/hostname --encoding utf-8
+PC12-Ubuntu
 ```
 
-Most projects would have hidden that behind a smaller `help`. This one prints the contract and
-then tells you where the floor ends. Once you know that, the shell stops being confusing and
-starts being unusually candid.
+What remains is *depth*, not existence: some commands are shallower than their contract reads
+(`trace container` knows only the image edge, `tail file` polls rather than subscribing), and
+the privileged success paths of mutations are proven by hand rather than by the acceptance
+suite. Every one of those is listed in [What Is Not Built Yet](What-Is-Not-Built-Yet), and the
+shell itself is candid about them: `explain` shows the plan, a refusal is a structured error,
+and nothing is faked.
 
-Every page here marks commands **works** or **declared** so you never plan a pipeline around
-something that will refuse at the last stage.
-
----
+Every page here marks commands **works**, and where a command is shallow it says so, so you
+never plan a pipeline around something that will surprise you at the last stage.
 
 ## What is genuinely good right now
 
@@ -96,16 +102,21 @@ something that will refuse at the last stage.
 ## What will bite you
 
 Read [What Is Not Built Yet](What-Is-Not-Built-Yet) before you get attached. The short version:
-no `read file` / `write file` / `copy file`, no user functions you can call, no `alias`, no
-`now()`, `$(…)` does not capture output, and several declared options are quietly ignored. None
-of these are secrets — they are all on the project's own board — but a wiki that let you find
-out by accident would not be much of a wiki.
+a few things are shallow (`--agentless` is recorded on the link but the agent still answers;
+packages come from dpkg/apt only, rpm refuses honestly; `tail file` and `watch file` poll
+every 100 ms), `select error.code` on a failed result row projects the whole error rather than
+the code, a `let` inside a `while` block does not rebind the outer counter, and the mutations
+that need root have only been proven to *refuse* correctly when you are not root. None of
+these are secrets — they are all on the project's own board — but a wiki that let you find out
+by accident would not be much of a wiki.
 
 ---
 
 *Ono-Sendai builds the cyberspace decks in Gibson's Sprawl. The command is `ono`, the extension
 runtime is called KUANG/11, and yes, the naming is entirely on purpose. See
 [Under the Hood](Under-the-Hood) if you want the project's own documents — the specification,
-forty-odd architecture decision records, and the gate that has to go green.*
+a hundred-odd architecture decision records, and the gate that has to go green.*
 
-**Version documented here: v0.2.0** (the `main` branch, tag `v0.2.0`). Linux only.
+**Version documented here:** the `implementation` branch after the run of 2026-08-27. The
+binary still answers `ono --version` with `ono 0.2.0`; whether and when this becomes a release
+is the user's decision, not the wiki's. Linux only.

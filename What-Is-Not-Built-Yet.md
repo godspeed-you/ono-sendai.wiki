@@ -1,160 +1,268 @@
 # What Is Not Built Yet
 
-Ono v0.2.0 declares 170 commands and runs 56 of them. That sounds like a scandal until you see
-how the shell behaves about it: every gap is documented, every refusal is structured, and
-nothing pretends.
+The title is kept because links point at it; the content has changed shape. In v0.2.0 this page
+listed 114 declared commands that refused to run. On the `implementation` branch after the
+2026-08-27 run, **every one of the 170 declared commands runs** — `get command | count` is 170,
+`get command | where phase == "planned" | count` is 0, and any spelling you try answers with a
+real behaviour: a result, a structured usage error, a not-found, or a `failed` row of an
+`ono.action-result/1` stream with exit status 1. What remains is **depth and proof**, not
+existence, and that is what this page maps now. Every claim below was run against the binary.
+`ono --version` still prints `0.2.0`; the user decides when the branch becomes a release.
 
-This page is the map, organised by what you were probably trying to do. The per-command view is
-in the [Command Index](Command-Index).
+The per-command view is in the [Command Index](Command-Index). The project's own list is
+`docs/STATE.md` → *Next up* in the repository; this page is the user-facing reading of it.
 
-## Why the gap exists at all
+## What changed since v0.2.0
 
-The project treats the machine-readable contract as the product surface: schemas, options,
-error codes and capabilities are written first, `help` and the reference pages are generated
-from them, and the implementation fills in behind. A command with a contract and no code is
-answered with:
+The run added 329 outcome tests, one family at a time, each asserting the behaviour the contract
+promises rather than the mere presence of a command: files (read/write/copy/move/remove/set/
+tail/watch/trace/enter, globs for native selectors), the language (pipeline capture, callable
+functions, `alias`, `now()`, timestamp literals, prefix assignment, `each { }` blocks, keyless
+`sort`, `kill %N`), `tail`/`join`/`diff`, stacked records on narrow terminals, field completion
+after `where`, `enter` and implicit selectors for every object target, `watch`/`trace` for every
+target, `set service` and the journal, DNS, port probes and the network mutations, `inspect
+process`, `get job`, `set process`, `send signal`, `--tree`, `get config`/`set config`/`resolve
+command`, devices and the mount verbs, sessions and account mutations, links and hosts as
+objects, the whole KUANG/11 lifecycle, containers and packages. `scripts/release-check.sh` is
+green and the containerised acceptance suite passes 67 of 67 cases. The decisions are
+ADR-0068 … ADR-0117 in `docs/decisions/`.
+
+## Language: the old table is empty
+
+Every row of the v0.2.0 "language gaps" table now works. Verified:
 
 ```text
-ono: Ono-Sendai-E0101 `ono.file.read` is declared but this build implements nothing for it
-  `help` lists what this shell can do; the rest is scheduled, not hidden
+local://~ > let n = get process | count; echo $n
+379
+local://~ > echo $(printf hello)
+hello
+local://~ > fn twice(n: Int = 1) { ($n * 2) }; twice 4 | to json
+[8]
+local://~ > alias ll = get dir --all; explain ll
+  `ll` is an alias for `get dir --all` — step 3 of the resolution order; explaining the expansion
+local://~ > echo (now())
+2026-08-27T16:38:18.146453403Z
+local://~ > get file /etc/hostname | where modified < 2026-01-01T00:00:00Z | count
+VALUE
+0
+local://~ > FOO=bar printenv FOO
+bar
+local://~ > echo "[1,2,3]" | from json | each { @ * 2 } | to json
+[2,4,6]
+local://~ > let i = 1; let i = $i + 1; echo $i
+2
+local://~ > echo "[3,1,2]" | from json | sort | to json
+[1,2,3]
+local://~ > sleep 5 &; kill %1; get job | select id state | to json
+[{"id":1,"state":"done"}]
 ```
 
-The alternative — a stub that fails halfway through doing something — is worse, and the project
-says so in as many words.
+Two syntax details worth knowing, because the old page guessed them wrong: a function's
+parameters need parentheses (`fn greet(name) { … }`), and `now()` is an expression, not a
+command — `now()` alone at the prompt is a parse error, `echo (now())` and
+`where modified > now() - 7d` are the spellings.
 
-## Language gaps that will affect you today
+One sharp edge that is new knowledge rather than a regression: **`let` inside a block is
+block-scoped.** `let i = 0; while $i < 3 { echo $i; let i = $i + 1 }` prints `0` forever,
+and `if true { let i = 5 }; echo $i` prints nothing — the inner `let` shadows instead of
+assigning. Counters in a loop want a `for` over a list, or a pipeline.
 
-| Gap | What happens | Work around it with |
-|---|---|---|
-| **No pipeline capture** | `let n = get process \| count` runs the pipeline, prints it, binds `$n` to the exit status | keep the whole job in one pipeline |
-| **No command substitution** | `$(cmd)` substitutes the exit status; the output goes to the terminal | as above |
-| **No callable functions** | `fn` declares; calling reports `no function to call` | separate script files |
-| **No `alias`** | `command not found: alias` | — |
-| **No `now()`** | `no function to call` | — |
-| **No timestamp literal** | `2026-01-01T00:00:00Z` parses as a field path | sort by time instead of filtering |
-| **No prefix assignment** | `FOO=bar cmd` is `command not found: FOO=bar` | `set env`, or the `env` program |
-| **Blocks in `each`** | `each { … }` reports E0402 | `each <expression>`, or a `for` statement |
-| **Statement arithmetic** | `let i = $i + 1` binds `$i`, drops the rest | `let i = ($i + 1)` |
-| **`sort` needs a key** | a stream of bare scalars will not sort itself | `sort <expression>` |
-| **Backgrounding native stages** | `get process \| count &` is not supported | another terminal |
-| **`kill %1`** | job specs reach `/usr/bin/kill`, which rejects them | `fg` then Ctrl-C |
+Still open on the language side (recorded on the board, not verified here beyond the parse
+error): `--name=value` in expression mode — `reduce $acc + @ --initial=10` is
+`E0001 expected a value, found '='`; write `--initial 10`. `wait` is not a builtin
+(`command not found: wait`). `explain` of a `NAME=value cmd` stage, and functions and aliases
+as completion candidates, are listed as left open.
 
-## Files: look, do not touch
+## Depth gaps, by family
 
-`read file`, `write file`, `copy file`, `move file`, `remove file`, `remove dir`, `set file`,
-`set dir`, `open file`, `tail file`, `watch file`, `trace file`, `enter file` — all declared,
-none implemented.
+Each item says what the binary does today. "Board" means the item is on `docs/STATE.md` →
+*Next up* and was not independently re-verified here.
 
-What works: `get file`, `get dir`, `find file`, `enter dir`.
+### Data and transforms
 
-Use `cat`, `cp`, `mv`, `rm`, `chmod`, `tail -f`. They are one word away.
+- **`diff` of two identical provider snapshots reports `changed`.** `get user root | diff
+  (get user root) | select change | to json` answers `[{"change":"changed"}]`, and the same
+  for `group`, `file`, `mount` and `service` records — while the identical values captured
+  once, `let u = get user root; $u | diff $u`, answer `[]`, and synthetic records behave. So
+  `help diff`'s own "Unchanged objects produce no row" holds for values, not for two fresh
+  provider reads. Treat `added`/`removed` as reliable and `changed` as noisy until this is fixed.
+- **A field *of* an error is not navigable.** `stop process 4000000 | select error.code`
+  projects the whole `ono.error/1` under `code` rather than the string; `select error` works.
+- `join` rows are `ono.join/1` (`key`, `left`, `right`), not a flat merge, so `select name`
+  after a join is `type.unknown_field`; write `select key left.name`.
+- JSON object keys come out alphabetically, not in schema order (board; visible in every
+  `to json` on this page).
+- `to bytes --field body` refuses a record (`a map has no raw byte form`) although `--field`
+  names the one bytes field; the adapted-`curl`-to-file recipe waits on it (board, reproduced).
+- The pipeline's skipped-unknown and skipped-null counters are not surfaced (board).
 
-Also note: **globs are not resolved for native selectors.** `get file *.md` looks for a file
-literally called `*.md`. Word-mode globbing works for external programs.
+### Files
 
-## Options that are accepted and ignored
+- `tail file` and `watch file` **poll** every 100 ms rather than subscribing through inotify —
+  every event says `source: poll`; a change is seen at the next poll, not before.
+- `read file` of a file larger than the pipeline's chunk size streams several `bytes` values
+  instead of one (board).
+- `explain remove file *.txt` lists the resolved paths (`1. remove file a.txt b.txt c.txt`) but
+  no count of them (board).
+- `copy file --recursive --preserve` skips timestamps on directories (board).
 
-This one deserves its own heading, because it fails silently rather than loudly. The shell
-accepts a declared option, does not pass it to the provider, and answers as though you had not
-written it.
+### Processes and jobs
 
-| Command | Ignored option | Symptom |
-|---|---|---|
-| `get process` | `--user`, `--tree` | `--user root` answers with every process |
-| `find file` | `--name`, `--depth`, `--kind`, `--follow-symlinks` | `--name "*.md"` returns everything |
-| `get route` | `--table`, `--family` | |
-| `get filesystem` | `--mounted` | |
-| `trace socket` | `--port` | traces some other socket |
-| `trace connection` | `--remote` | |
-| `to` | `--human` | canonical values regardless |
-| `format` | `--max-rows` | no truncation |
+- `get process --tree` streams the roots with nested `children` (visible through `to json`);
+  at the terminal it renders as an ordinary table of the roots, not as a tree.
+- `explain get process` inside `enter process 1` prints the unnarrowed spelling
+  (`1. get process`) although the frame narrows the run (verified).
+- Backgrounding a native pipeline (`get process | count &`) works and is a job; the
+  `config.*` settings of the session do not reach a job started with `&` (board).
 
-The project's own board calls this out and wants ignoring an option to become impossible, the
-way ignoring a selector already is. Until then: **filter with `where`**, which is more
-expressive anyway.
+### Identity and environment
 
-Options that do work include `get file --recursive`, `get dir --all/--recursive`,
-`get socket --listening/--protocol`, `watch * --every`, `trace process --depth`,
-`to --pretty`, `to text --field`, `format --columns`, `stop process --confirm`.
+- **`set env` is not visible to `get env`.** `set env FOO = bar; printenv FOO` and
+  `echo $FOO` both say `bar`; `set env FOO = bar; get env FOO` answers nothing. The variable is
+  set and exported; the `env` provider does not see it in the same session.
+- `add`/`remove`/`set user|group` run the shadow-utils tools by exit status. Only the
+  unprivileged refusal is proven (see below).
 
-## Selectors that do not resolve
+### Network
 
-| What you write | What happens |
+- `resolve dns --server <ip>` is refused as `E0402 provider.unsupported`: the system resolver
+  answers only from `resolv.conf` and NSS; a DNS client is not built.
+- `watch interface` and `watch route` poll (`source: poll`); no rtnetlink subscription yet.
+  Neither takes `--every` — nor do `watch mount|user|group|file|container`; `watch
+  process|socket|service|host` do.
+- `trace connection --remote 127.0.0.1` without a selector answers `nothing to trace: no
+  connection answers to `` ` — the message is empty where the option should be named.
+- `get interface lo | stop interface` (and `get device … | mount filesystem`) refuse a piped
+  record with "`stop interface` writes bytes or text, and a record is neither": the contract
+  declares `null` input for these, but the wording is about the wrong thing.
+
+### Services and logs
+
+- `get journal`, `get log` and `tail journal` are typed views over the `journalctl --output=json`
+  adapter (`inspect` shows the provenance); with no journald they answer `E0401` with a reason.
+- `set service --enabled` reaches systemd over D-Bus and is refused by polkit for an ordinary
+  user (`E0302`, the row's `help` says so); the success path is unproven (below).
+
+### Storage
+
+- `trace mount` has no propagation-peer edges yet (board); it shows `backed-by`, `filesystem`
+  and the processes rooted on the mount.
+- **Two labels for the same object.** `unmount filesystem /` renders its target as
+  `ono.mount/1[/] /dev/sda2`; `get mount / | unmount filesystem` renders `ono.mount/1[/]`
+  (verified) — ADR-0116 names the rule that should unify them.
+- `unmount filesystem /tmp/somedir` for a directory that is no mount point answers `E0301` with
+  the seam's "no filesystem answers" wording instead of the provider's "nothing is mounted
+  at …" (board; cosmetic).
+
+### Remote links
+
+- **`--agentless` is recorded, not served.** `link host x --agentless` sets `mode: agentless`
+  and the summary line says *agentless requested — served by the agent until the fallback
+  exists*; the far side still needs `ono`. The reduced provider set of spec §21.3 is not built.
+- **The piped forms of the link and host verbs are the one place the old message survives.**
+  `get link | remove link`, `get link | detach link`, `get link | set link …`,
+  `get link | rename link …`, `get host | connect host`, `get host | link host` answer
+  `Ono-Sendai-E0101 `ono.link.remove` is declared but this build implements nothing for it`
+  (exit 127). The head forms — `remove link testbox`, `detach link testbox`, `connect host
+  testbox` — all work. Same for `get plugin | verify plugin`, `get plugin | load plugin` and
+  `get assistant | ask assistant`.
+- `watch host` polls the host table; it does not probe reachability (board). `trace link`
+  shows the negotiated providers (`offers -> linux.procfs …`), not the multiplexed streams.
+- The `EXECUTION CONTEXT` block `explain` prints inside a link is not in the structured
+  `ono.execution-plan/1` value (board).
+- The acceptance case for a live link over a pipe pair (`049`) has raced the hangup at `exit`
+  under heavy machine load (board).
+
+### KUANG/11 plugins
+
+- **A loaded package's commands are callable but not registered.** `echo:clock` runs after
+  `load plugin dev.example.echo --grant clock.read`, but `help echo:clock` is
+  `E0101 … is not a command, verb, target or topic` and `get command` does not list the
+  contribution (spec §31.64 registry integration is on the board).
+- `always` grants and leases are not persisted; `grant capability` has no `--scope`/`--duration`
+  yet (board). Grants last the session.
+- `get plugin` reports `memory: null` and no cpu figures; `verify plugin` reports `integrity:
+  unknown` and `signature: absent` — there is no signing.
+- The wasm-component tier, the objects/streams/views/models host domains, on-disk state
+  migrations and a binary frame encoding are the Phase I remainder (board).
+
+### Containers
+
+- `get container` lists every container the engine knows, running or not; **`watch container
+  | take 1` never returns** on a machine with a running engine and no containers (verified
+  against docker: it hung past two minutes where every other `watch` target answers a
+  `snapshot` at once).
+- `trace container` knows one edge — `image` — and needs a container to trace; `get image | take
+  1 | trace container` prints the image node alone. Namespaces, cgroups, mounts, processes and
+  sockets are not joined yet.
+- `enter container` is a context frame, not an execution context: later commands still run on
+  this machine.
+- `watch container` polls the engine listing rather than reading `/events`.
+
+### Packages
+
+- The provider speaks dpkg and apt (`dpkg-query -W -f`, `apt-cache search`, `apt-get`,
+  `apt-mark`). On an rpm system the refusal is `E0401` naming `dpkg` and `rpm`; there is no
+  rpm/dnf provider. `ono.package/1` has `name`, `version`, `installed`, `provider`,
+  `description` — no `summary`.
+
+### Configuration
+
+- Five settings are declared. `render.table.max_rows` and `safety.confirm.bulk_threshold` are
+  read; `prompt.path`, `history.result_cache` and `safety.confirm.remote_destructive` are
+  recorded and their `description` says "Recorded; … not yet". Anything else is `E0202 there
+  is no setting`.
+- `get config --problems` returns the load diagnostics as rows, but the stream is typed as
+  `ono.config-setting/1`, so `select code message` on it is refused.
+
+## Privileged paths are unproven
+
+Every mutation is attempted for real, and the acceptance suite runs as an unprivileged user
+with networking disabled. So what is *proven* for these commands is the refusal — one `failed`
+row, `changed: false`, `Ono-Sendai-E0302 io.permission_denied` with a `help` that names the
+capability or the tool, and exit status 1 — and the request layout is not proven against a
+kernel that would accept it:
+
+| Family | Commands whose success path no automated case runs as root |
 |---|---|
-| `get user 0` / `get group 0` | empty result; use the name, or `where uid == 0` |
-| `get socket \| where local.port == 22` | 0 results; endpoint refs do not resolve in predicates — use the selector `get socket 22` |
-
-## Targets with no provider
+| accounts | `add/remove/set user`, `add/remove/set group` (shadow-utils, read by exit status) |
+| storage | `mount/unmount filesystem`, `set/add/remove/start/stop mount` (mount(2), fstab, mount units) |
+| network | `add/remove/set route`, `set/start/stop/add/remove interface`, `stop socket` (rtnetlink, sock_diag) |
+| services | `set service --enabled` (systemd over D-Bus, polkit) |
+| packages | `add/remove/set package` (`apt-get`, `apt-mark`) |
+| processes | `set process --priority` *raising* priority; signalling another user's process |
 
 ```text
-get session   →  no provider answers `session`
-get device    →  no provider answers `device`
-get job       →  no provider answers `job`
+local://~ > add route 10.99.0.0/24 --gateway 127.0.0.1 --interface lo | select status error | to json
+[{"error":{"code":"Ono-Sendai-E0302","help":"NETLINK_ROUTE needs CAP_NET_ADMIN for this; `explain` reports the privilege a command needs before it runs", …},"status":"failed"}]
 ```
 
-The shell's own job control (`jobs`, `fg`, `bg`, `&`) is unaffected and works.
-
-## Configuration does nothing yet
-
-`set config <key> = <value>` binds a value that nothing reads. `get config` is unimplemented.
-Themes, prompt shape, table limits and confirmation thresholds are all designed and inert. What
-you *can* control lives in [Configuration](Configuration).
-
-## Remote links: read-only, agent-only
-
-Works: `link host` (over ssh, or `--transport local`), `get link`, `enter link`, and reads,
-watches and traces across the link.
-
-Missing: agentless mode (`--agentless` is declared, so the far side needs `ono` installed),
-**mutations across a link** (the mounted provider refuses rather than forwarding an action it
-cannot faithfully reconstruct), and the whole `get host` / `test host` / `detach link` /
-`rename link` family.
-
-## KUANG/11: discovery and load, nothing else
-
-Works: `get plugin`, `load plugin`, and calling a loaded package's commands as
-`package:command`.
-
-Missing: `install plugin`, `verify plugin`, `unload plugin`, `inspect plugin`, `find plugin`,
-signing and integrity, `get plugin` returning proper filterable records, capability
-grant/revoke, the audit trail, on-disk plugin state, hot reload, and the wasm-component tier.
-
-## Assistants and models: contracts only
-
-`get assistant`, `ask assistant`, `get model`, `get finding`, `get audit` — all declared, none
-implemented. The design is extensive (autonomy levels, action plans, a model broker with data
-classification, a rule that untrusted data never becomes an instruction) and none of it runs.
-
-## Whole families that are `planned` in the registry
-
-These are marked `planned` in the contract itself — no phase delivers them, and the project
-wants their usefulness validated rather than implemented for symmetry:
-
-**Containers** — `get/start/stop/restart/enter/trace/watch/remove/set container`, `get image`.
-**Packages** — `get/find/add/remove/set package`.
-**Logs** — `get log`, `get journal`, `tail journal`.
-**Network mutation** — `add/remove/set route`, `set/start/stop/add/remove interface`,
-`stop socket`.
-**Account management** — `add/remove/set user`, `add/remove/set group`.
-**Storage mutation** — `mount/unmount filesystem` and the `mount` verbs.
-**Data** — `tail`, `join`, `diff`.
-**Hosts** — `add/remove/set host`, `send signal`, `set process`, `open file`.
+The board lists a `CAP_NET_ADMIN` case and a root package case as the next steps. Until then,
+run `explain` first, then the command as root, and read the row.
 
 ## Behaviour that differs from the contract
 
-| Contract says | v0.2.0 does |
+The four rows of the v0.2.0 table are gone: a `failed` row now exits 1, narrow terminals stack
+records, completion offers schema fields after `where`, and globs resolve before a command
+acts — all verified. What still differs:
+
+| Contract says | The branch does |
 |---|---|
-| a mutation with any `failed` result exits 1 | exits 0 — check the rows |
-| narrow terminals switch to stacked records | truncates cells with `...` |
-| completion offers schema fields after `where` | completes names and paths only |
-| globs resolve to exact objects before a command acts | native selectors receive the glob as text |
+| `diff`: "Unchanged objects produce no row" | two fresh provider snapshots of the same object are reported `changed` |
+| a dotted path reads a field of the value | `select error.code` on a failed row yields the whole error |
+| `--agentless`: "Use the agentless mode of spec §21.3" | the mode is recorded; the agent answers |
+| `set env`: set in the current scope; `get env`: return environment values | `get env` does not see what `set env` set |
+| `watch`: a snapshot, then changes | `watch container` with an engine and no containers emits nothing, so `take 1` waits forever |
+| spec §31.64: contributions enter the registry | a loaded package's commands are absent from `get command` and `help` |
+| a declared command runs in any pipeline position | piped `remove/detach/set/rename link`, `connect/link host`, `verify/load plugin`, `ask assistant` answer E0101 "implements nothing" |
+| §33.5 field order | JSON keys are alphabetical |
 
 ## The good news
 
-None of this is hidden. `help` describes the whole surface, `explain` shows the plan, the error
-messages name the gap, and the project's own board — `docs/STATE.md` in the repository — lists
-every item above with the test that will close it. See [Under the Hood](Under-the-Hood) if you
-want to read along.
+None of this is hidden. `help` describes the whole surface, `explain` shows the plan, a refusal
+names its capability and its fix, and the project's own board — `docs/STATE.md` in the
+repository — lists every item above with the test that will close it. See
+[Under the Hood](Under-the-Hood) if you want to read along.
 
 ---
 

@@ -36,12 +36,11 @@ The distinction exists so the line editor can tell "still typing" from "wrong".
 | E0102 | `resolve.target_not_found` | the verb is known, the target is not |
 | E0103 | `resolve.ambiguous` | two contributed commands claim one name; qualify it |
 
-E0101 is also what you get for a command that exists in the registry and not in this build:
-
-```text
-ono: Ono-Sendai-E0101 `ono.file.read` is declared but this build implements nothing for it
-  `help` lists what this shell can do; the rest is scheduled, not hidden
-```
+E0101 also names a namespace nothing answers to (`echo:emit` before `load plugin`), and E0102
+is the answer of a family whose target is known but whose object is not — `enter container
+nonesuch` says `no container answers to `name nonesuch``. Nothing in the registry answers
+"declared but not implemented" any more; every command runs, and the codes below are what it
+runs into.
 
 ### Type
 
@@ -53,8 +52,18 @@ ono: Ono-Sendai-E0101 `ono.file.read` is declared but this build implements noth
 
 ```text
 cannot compare bytesize and duration: incompatible units
-cannot compare port and int
 `get process` produces objects, and the next stage is a program that reads bytes
+`set service` needs a property to set, and none was given
+```
+
+E0202 also answers a setting that does not exist, and E0201 a setting given the wrong type:
+
+```text
+local://~ > set config no.such.key = 1
+ono: Ono-Sendai-E0202 there is no setting `no.such.key`
+  `get config` lists every setting
+local://~ > set config render.table.max_rows = "many"
+ono: Ono-Sendai-E0201 `render.table.max_rows` is an int, and a string is not one
 ```
 
 ### I/O and permission
@@ -108,12 +117,15 @@ purpose.
 
 ```text
 local://~ > get process | stop process
-ono: Ono-Sendai-E0701 `stop process` would act on 461 objects, which is more than the bulk
-  threshold of 10
-  nothing was changed. Write `--confirm` to act on all 461, or narrow the selection
+ono: Ono-Sendai-E0701 `stop process` would act on 387 objects, which is more than the bulk threshold of 100
+  nothing was changed. Write `--confirm` to act on all 387 (spec §17.4), or narrow the selection
 ```
 
-E0702 is also what a config file gets when it tries to run something.
+The threshold is the setting `safety.confirm.bulk_threshold` (default 100). E0701 is also the
+answer of a destructive command in a script (`stop socket` without `--confirm`) and of
+`install plugin` without `--confirm`. E0702 is what a config file gets when it tries to run
+something, and what `load plugin` gets for a package that `set plugin --enabled false` has
+disabled.
 
 ### Streams
 
@@ -122,6 +134,31 @@ E0702 is also what a config file gets when it tries to run something.
 | E0801 | `stream.unbounded_operation` | a bounded operation met an unbounded stream |
 | E0802 | `stream.cancelled` | the stream was cancelled; values already delivered stay valid |
 | E0803 | `stream.backpressure_timeout` | a consumer did not accept values in time |
+
+### KUANG/11
+
+The extension runtime has its own family, `Ono-Sendai-K11NNN`, grouped by hundreds:
+
+| Range | Selectors | What they cover |
+|---|---|---|
+| K11001–K11005 | `package.invalid`, `package.incompatible`, `package.integrity_failed`, `package.signature_invalid`, `publisher.untrusted` | the package itself |
+| K11101–K11104 | `load.capability_denied`, `load.dependency_missing`, `load.dependency_cycle`, `load.runtime_unavailable` | loading |
+| K11201–K11206 | `runtime.trap`, `runtime.timeout`, `runtime.memory_limit`, `runtime.protocol_violation`, `runtime.schema_violation`, `runtime.backpressure_failure` | a running instance |
+| K11301–K11303 | `capability.denied`, `capability.scope_violation`, `capability.lease_expired` | the broker |
+| K11401–K11402 | `state.quota_exceeded`, `state.migration_failed` | plugin state |
+| K11501 | `view.protocol_error` | views |
+| K11601–K11604 | `model.provider_unavailable`, `model.policy_denied`, `assistant.tool_invalid`, `assistant.context_denied` | models and assistants |
+| K11701–K11702 | `remote.extension_unavailable`, `remote.policy_denied` | extensions across a link |
+
+Two you will actually meet:
+
+```text
+local://~ > load plugin dev.example.old
+ono: Ono-Sendai-K11002 the package requires kuang-host `>=99`, this host is `11.1`
+local://~ > echo:clock
+ono: Ono-Sendai-K11301 `clock.read` is not granted: no grant covers it; deny by default (spec §31.19)
+  `get capability --plugin <id>` shows what the package holds
+```
 
 ## Exit codes
 
@@ -154,36 +191,38 @@ built runs nothing at all.
 There is no `pipefail` mode. The full vector of per-stage statuses is kept on the history entry
 as structured data, so a hidden global switch was never needed.
 
-### The one exit-code caveat in v0.2.0
+### A failed row is exit status 1
 
-A mutation whose `ActionResult` says `failed` still exits **0**:
+A mutation whose `ActionResult` has any `failed` row exits **1**, as the contract says:
 
 ```text
 local://~ > get process 1 | stop process
-TARGET                                     OPERATION  STATUS  CHANGED  DURATION
-ono.process/1[1, 2026-08-20T14:55:06.25Z]  stop       failed  false       492us
+TARGET                               OPERATION         STATUS  CHANGED  DURATION
+ono.process/1[1, 2026-08-27T13:3...  ono.process.stop  failed  false       979us
 local://~ > echo $status
-0
+1
 ```
 
-The contract says 1, the build says 0. Until that is fixed, check the rows:
-
-```text
-get service | where state == "failed" | restart service | where status == failed | count
-```
+The rows are still there for a script that wants the detail — `where status == failed` works,
+and `select error | to json` gives the structured error with its `code`, `name`, `message` and
+`help`. One gap: `select error.code` does not reach *into* the error — it projects the whole
+error value under the key `code`. Select `error` and read the fields from the JSON.
 
 ## Handling errors as values
 
 ```text
 try {
-    get file /etc/shadow
+    read file /etc/shadow
 } catch err {
     echo "could not read it"
 }
 ```
 
-`catch` binds the error; `$err` renders as `code: message`. Reaching into its fields is
-unreliable in v0.2.0. The error is also reported on stderr even when caught.
+`catch` binds the error; `echo $err` renders it as `io.permission_denied: /etc/shadow:
+Permission denied (os error 13)`, and `$err | to json` gives the whole value — `code`, `name`,
+`kind`, `message`, `help`, `target`. Reaching into its fields with `$err.code` does not work:
+a field read on an error value yields the error. The error is also reported on stderr even
+when caught.
 
 ## Partial failure is never collapsed
 

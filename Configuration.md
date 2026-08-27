@@ -3,8 +3,9 @@
 Ono's config file is an Ono script. Not TOML, not YAML — the same language you type at the
 prompt, which means `explain` works inside it and there is exactly one syntax to learn.
 
-It is also, in v0.2.0, a smaller lever than it looks. Read to the end before you plan your
-setup.
+Settings are real now: they are typed, layered, and every value can tell you which file and
+line set it. The catalogue is small — five keys — and only two of them are read by a component
+yet. Read to the end so you know which two.
 
 ## Where it lives
 
@@ -33,20 +34,32 @@ Layers, later overriding earlier:
 ```ono
 # ~/.config/ono/config.ono
 
-set config prompt.identity = false
+set config render.table.max_rows = 50
 set env EDITOR = hx
 
 let marker = "hello from the config"
 
 fn helper() { echo hi }
+alias ll = get dir --all
 ```
 
-`let` bindings and `set env` really do reach the session:
+All of it reaches the session — the setting, the variable, the binding, the function and the
+alias:
 
 ```text
 local://~ > echo $marker
 hello from the config
+local://~ > helper
+hi
+local://~ > get config render.table.max_rows | select value layer line
+VALUE  LAYER  LINE
+50     user   3
 ```
+
+A key that is not in the catalogue is refused with the nearest real key as a hint, so write
+`get config` first and pick from the list. `set config prompt.identity = false` — a plausible
+guess from the specification — prints `Ono-Sendai-E0202 there is no setting prompt.identity`
+at every startup and changes nothing.
 
 ## Config mode: it sets, it does not run
 
@@ -79,44 +92,86 @@ the only tool that could fix it.
 
 `--no-config` gets you a guaranteed-clean session if you ever manage something more creative.
 
-## The honest part: settings do nothing yet
+## The settings, and where each one came from
 
-`set config <key> = <value>` binds the value into the session, and **nothing in v0.2.0 reads
-it**. There is no consumer for `prompt.identity`, `render.table.max_rows` or any other key. An
-unknown key is accepted silently. `get config`, which is supposed to show every resolved
-setting with the file and line that set it, is declared and unimplemented:
+`get config` is the catalogue with provenance. Every row says which layer won and, for the two
+file layers, which file and line:
 
 ```text
 local://~ > get config
-ono: Ono-Sendai-E0101 `ono.config.get` is declared but this build implements nothing for it
+KEY                                VALUE      LAYER    SOURCE
+prompt.path                        smart      default  null
+render.table.max_rows              50         user     /home/you/.config/ono/config.ono
+history.result_cache               64.00 MiB  default  null
+safety.confirm.remote_destructive  true       default  null
+safety.confirm.bulk_threshold      100        default  null
 ```
 
-So the useful contents of a config file today are:
+`get config render.` narrows to a prefix, `get config --overridden` shows every layer's value
+for each key (effective last), and `get config --problems` returns the diagnostics from loading
+the layers as values. Through `to json` each row also carries `type`, `default_value` and a
+`description` that says whether anything reads the setting yet.
 
-- `let` bindings you want in every session
-- `set env` for environment variables
-- comments explaining what you will add when settings land
+Settings are typed. `set config` alone is quiet, like `set env`; pipe it to see the result:
 
-Everything else — themes, prompt shape, table limits, confirmation thresholds — is designed,
-contracted, and waiting.
+```text
+local://~ > set config render.table.max_rows = 2 | to json
+[{"changed":true,"duration":"9600ns","error":null,"message":"render.table.max_rows set at the invocation layer","operation":"ono.config.set","status":"success","target":{"key":"render.table.max_rows"}}]
+
+local://~ > set config render.table.max_rows = "many"
+ono: Ono-Sendai-E0201 `render.table.max_rows` is an int, and a string is not one
+  `render.table.max_rows` is declared as int; the setting keeps its current value
+
+local://~ > set config no.such.key = 1
+ono: Ono-Sendai-E0202 there is no setting `no.such.key`
+  `get config` lists every setting
+```
+
+A rejected assignment changes nothing — the earlier layer's value stays in force. A bad line in
+a file is reported at startup and kept in `get config --problems`; the shell starts regardless.
+
+`ONO_*` variables map onto the same keys, dots becoming underscores:
+
+```text
+$ ONO_RENDER_TABLE_MAX_ROWS=3 ono -c 'get config render.table.max_rows | select value layer'
+VALUE  LAYER
+3      environment
+```
+
+### Which settings are actually read
+
+| Key | Type | Default | Read by |
+|---|---|---|---|
+| `render.table.max_rows` | int | 1000 | every rendered table; `0` shows every row, otherwise a visible `... N more` line |
+| `safety.confirm.bulk_threshold` | int | 100 | mutations: more targets than this and the command refuses with E0701 until you write `--confirm` |
+| `prompt.path` | string | `smart` | recorded; no prompt style reads it yet |
+| `history.result_cache` | bytesize | 64 MiB | recorded; retention is counted in results today |
+| `safety.confirm.remote_destructive` | bool | true | recorded; confirmation is not interactive yet |
+
+The last three are accepted so that a config file written from the specification is not
+refused; their `description` in `get config | to json` says so in as many words. Themes and
+prompt shape have no key yet.
 
 ## What you can control right now
 
 | Want | How |
 |---|---|
+| shorter tables | `set config render.table.max_rows = 50` in the config file, or `ONO_RENDER_TABLE_MAX_ROWS=50` |
+| a lower (or higher) bulk-confirmation threshold | `set config safety.confirm.bulk_threshold = 10` |
 | no colour | `NO_COLOR=1` in your environment |
 | a different config file | `ONO_CONFIG=/path/to/file.ono` |
 | no config at all | `ono --no-config` |
 | where plugins are found | `ONO_PLUGIN_PATH=/path/to/plugins` |
 | where history goes | `XDG_STATE_HOME=/path` |
 | an environment variable everywhere | `set env NAME = value` in the config file |
+| a function or alias everywhere | `fn name() { … }` / `alias name = …` in the config file |
 
 ## The startup sequence, for the curious
 
 ```text
 1. read argv                 no I/O
 2. resolve directories       environment only
-3. load config layers        bounded file reads, no network, no plugins
+3. load config layers        bounded file reads, no network, no plugins; a bad line is a diagnostic, not a refusal
 4. build the context         cwd, environment, link = local
 5. open history lazily       not read until the first recall
 6. print the identity line   only when stdin and stdout are both terminals

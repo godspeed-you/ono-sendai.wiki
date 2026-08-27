@@ -48,9 +48,11 @@ install -m 0755 target/release/ono ~/.local/bin/ono
 The workspace is 21 crates, so the first build is a decent coffee. Incremental builds after
 that are quick.
 
-Note that `main` is the released product and `implementation` is where work happens. If you
-build from `implementation` you may get more commands than this wiki documents — and also
-whatever was mid-flight when you cloned.
+Note that `main` holds the released v0.2.0 and `implementation` is where work happens. This
+wiki documents `implementation` after the run of 2026-08-27, in which every declared command
+was delivered; the binary from either branch still answers `ono --version` with `ono 0.2.0`.
+The prebuilt v0.2.0 release runs 56 of the 170 commands, so if you want what these pages
+describe, build from `implementation`.
 
 ## Making it your login shell
 
@@ -82,8 +84,7 @@ Everything follows the XDG base directory spec.
 | KUANG/11 packages | `~/.config/ono/plugins` | `ONO_PLUGIN_PATH` |
 
 Nothing is created until it is needed, and history is not even read until you reach for it.
-See [Configuration](Configuration) for what goes in the config file, and be warned in advance
-that in v0.2.0 it is a smaller lever than it looks.
+See [Configuration](Configuration) for what goes in the config file.
 
 ## Running it
 

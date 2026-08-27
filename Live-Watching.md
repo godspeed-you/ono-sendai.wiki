@@ -4,12 +4,20 @@
 because the machine moved. Piped, it is an ordinary stream of event values. Same data, two
 presentations, no surprises.
 
-| Command | Status |
-|---|---|
-| `watch process` | works |
-| `watch socket` | works |
-| `watch service` | works |
-| `watch file`, `watch user`, `watch group`, `watch interface`, `watch route`, `watch mount`, `watch link`, `watch host` | declared |
+| Command | Status | `--every` |
+|---|---|---|
+| `watch process`, `watch socket`, `watch service`, `watch host` | works | yes |
+| `watch file`, `watch user`, `watch group`, `watch interface`, `watch route`, `watch mount`, `watch link` | works | no — the runtime's default interval |
+| `watch container` | works, with a catch (below) | no |
+
+Every target answers the same event shape:
+
+```text
+local://~ > watch mount | take 1 | select kind source | to json
+[{"kind":"snapshot","source":"poll"}]
+local://~ > watch route | take 1 | to json
+[{"at":"2026-08-27T16:46:27.285955665Z","changed":null,"kind":"snapshot","route":{"destination":"127.0.0.0/8", …},"source":"poll"}]
+```
 
 ## At a prompt
 
@@ -19,6 +27,8 @@ local://~ > watch process --every 5s
 local://~ > watch process 4419
 local://~ > watch service
 local://~ > watch socket
+local://~ > watch file ./src --recursive
+local://~ > watch interface
 ```
 
 Ctrl-C ends it. Rows update in place, the screen repaints at most every 250 ms, and a tick that
@@ -66,12 +76,17 @@ local://~ > watch process --every 1s | take 1 | to json --pretty
 |---|---|
 | `kind` | `snapshot`, `added`, `changed`, `removed` |
 | `at` | when the change was observed |
-| `process` | the object as it now is — or, for `removed`, as it last was |
+| `process` | the object as it now is — or, for `removed`, as it last was; `mount`, `route`, `interface`, `file`, `user`, … for the other targets |
 | `changed` | for `changed`, the names of the fields that moved |
 | `source` | `poll` or `subscription` |
 
 A subscription always begins with `snapshot` events carrying the current state, so no consumer
 has to reconstruct the starting point.
+
+One consequence to know about: a listing that is *empty* at the start produces no snapshot
+event at all. `watch container | take 1` on a machine whose engine has no containers, and
+`watch host | take 1` with no hosts configured, wait for a change that may never come rather
+than answering — with a Ctrl-C as the only way out. Check `get container | count` first.
 
 ```text
 local://~ > watch process --every 1s | where kind == "changed" | take 1 | select kind changed | to json
@@ -89,10 +104,13 @@ watch process --every 2s | where kind == "changed" | where process.cpu > 10 | ta
 
 ## Polling is admitted, not hidden
 
-Every event in this build says `source: poll`. The runtime snapshots at the configured interval
-and diffs — the default is **2 seconds**, `--every` overrides it. When a provider grows a real
-subscription (netlink and D-Bus can), the same command switches transport and the field says
-`subscription`; nothing a consumer parses changes shape.
+Every event in this build says `source: poll`, for every target. The runtime snapshots at the
+configured interval and diffs — the default is **2 seconds**, and `--every` overrides it where
+the command declares it (`process`, `socket`, `service`, `host`). `watch file` polls too, rather
+than using inotify, and `watch interface`/`watch route` poll rather than listening on the
+rtnetlink multicast groups; the board lists both. When a provider grows a real subscription
+(netlink, D-Bus, inotify, the engine's event stream), the same command switches transport and
+the field says `subscription`; nothing a consumer parses changes shape.
 
 That field exists because a cost you cannot see is a cost nobody budgets for. Watching every
 process on a loaded machine at two-second intervals is genuinely cheap; at 50 ms it would not
@@ -125,15 +143,18 @@ Overflow has named policies rather than a silent shrug:
 ## Backgrounding
 
 ```text
-local://~ > sleep 30 &
+local://~ > watch process --every 200ms &
 [%1]
 local://~ > jobs
-[%1] running /usr/bin/sleep 30
+[%1] running watch process --every 200ms
+local://~ > get job | select id kind state command
+ID  KIND    STATE    COMMAND
+1   native  running  watch process --every 200ms
 ```
 
-External pipelines background fine. A pipeline containing native stages — including a `watch` —
-cannot be backgrounded in v0.2.0; it is on the project's board. Run the watch in another
-terminal for now.
+A detached live view is a job like any other — listed by `jobs` and by `get job` (as
+`kind: native`), brought forward with `fg`, ended with Ctrl-C from there. `kill %N` collects an
+external job; for a native one, `fg` then Ctrl-C is the way today.
 
 Cancellation is the only way a live query ends: Ctrl-C, the consumer going away, or the job
 being killed. It propagates through the pipeline and stops the provider's subscription, so

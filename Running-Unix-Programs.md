@@ -76,13 +76,21 @@ ssh prod-db
 less /var/log/syslog
 ```
 
-Two gaps to know about:
+`kill %1` signals a job by its number, and a pipeline with native stages can be backgrounded
+like any other — it shows up in `jobs` and in `get job` as a `native` job:
 
-- **`kill %1` does not work.** `kill` is a native verb that wants a process target, and
-  `/usr/bin/kill` does not understand job specs. Bring the job forward with `fg` and interrupt
-  it, or `stop process <pid>`.
-- **A pipeline with native stages cannot be backgrounded** in v0.2.0. `sleep 30 &` is fine;
-  `get process | count &` is not yet.
+```text
+local://~ > sleep 30 &; kill %1; jobs
+[%1]
+[%1] done /usr/bin/sleep 30
+
+local://~ > get process | count &; get job | select id kind state
+[%1]
+ID  KIND    STATE
+1   native  running
+```
+
+There is no `wait` builtin; `fg %N` brings a job forward and collects it.
 
 Ctrl-C on a native pipeline exits 130 and cancels cleanly: the cancellation propagates through
 the stream and stops the provider, so a detached `watch` nobody reads does not keep a netlink
@@ -90,19 +98,17 @@ socket open forever.
 
 ## Environment for one command
 
-This is the bash-ism Ono does not have:
+The prefix assignment works the way your fingers expect, and it is scoped to that one command:
 
 ```text
 local://~ > FOO=bar env | grep FOO
-ono: Ono-Sendai-E0101 command not found: FOO=bar
+FOO=bar
+local://~ > get env FOO | count
+VALUE
+0
 ```
 
-Prefix assignments are not part of the grammar. Set it in the session instead, or use `env`:
-
-```text
-set env FOO = bar
-env FOO=bar some-command
-```
+For the whole session, `set env FOO = bar`.
 
 ## What text does when it arrives
 

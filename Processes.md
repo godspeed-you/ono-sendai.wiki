@@ -10,10 +10,11 @@ The family that will sell you on the whole idea. `get process` produces
 | `stop process` | works | graceful, SIGTERM semantics |
 | `kill process` | works | explicit signal, SIGKILL by default |
 | `trace process` | works | the relationship graph |
-| `get job` | declared | no provider answers `job` in this build |
-| `inspect process` | declared | use the generic `inspect` instead — it works |
-| `enter process` | declared | |
-| `set process` | declared | |
+| `get job` | works | the session's jobs as `ono.job/1` records |
+| `inspect process` | works | the dedicated detail view, `ono.process-detail/1` |
+| `enter process` | works | the object context |
+| `set process` | works | `--priority`, via `setpriority(2)` |
+| `send signal` | works | the pipeline spelling of a signal |
 
 ## Getting them
 
@@ -26,9 +27,28 @@ local://~ > get process | where user.name == "root" | count
 local://~ > get process | sort memory desc | take 10 | select pid name memory
 ```
 
-`get process` accepts `--user <ref>` and `--tree`. Both are **declared and currently ignored** —
-`get process --user root` answers with every process on the machine. Filter with `where` until
-that is fixed; it is a known item on the project's board.
+`get process` accepts `--user <ref>`, `--group <ref>` and `--tree`, and all three are honoured:
+
+```text
+local://~ > get process --user root | count
+VALUE
+155
+local://~ > get process | count
+VALUE
+380
+```
+
+`--tree` streams the *roots* rather than the whole table, and each root carries its descendants
+under `children`:
+
+```text
+local://~ > get process --tree | take 1 | to json
+[{"children":[{"children":[],"command":["/usr/lib/systemd/systemd-journald"], …
+```
+
+At a terminal the tree still renders as a table of the roots' columns — a tree renderer for
+`--tree` is on the project's board, not in this build. `trace process` is the tree view that
+draws branches today.
 
 ### The CPU column is null, and that is the honest answer
 
@@ -61,8 +81,28 @@ read. Fields you are not allowed to see come back as errors rather than as blank
 "cwd": {"error": {"code": "io.permission_denied", "message": "/proc/1/cwd: Permission denied"}}
 ```
 
-`inspect process <pid>` — the richer, dedicated variant — is declared but not implemented; the
-generic `inspect` above is what you want.
+`inspect process <pid>` is the dedicated variant, and it answers a different record —
+`ono.process-detail/1`, with the parent, the cgroup, open files and sockets on top of the
+ordinary fields:
+
+```text
+local://~ > inspect process 1
+pid        1
+name       systemd
+parent     null
+user       ono.user/1 {uid: 0}
+cpu        null
+memory     17.27 MiB
+started    2026-08-27 15:37:16 +02:00
+service    null
+cgroup     /init.scope
+open_files io.permission_denied: /proc/1/fd: Permission denied (os error 13)
+sockets    io.permission_denied: /proc/1/fd: Permission denied (os error 13)
+```
+
+The object may also arrive through the pipeline — `get process 1 | inspect process` — and a
+pid nothing answers to is `io.not_found` (E0301) with exit status 1. The generic `inspect` is
+still the one that shows provenance field by field.
 
 ## Stopping and killing
 
@@ -71,7 +111,12 @@ stop process 4419                                   # SIGTERM semantics
 kill process 4419                                   # SIGKILL by default
 kill process 4419 --signal SIGHUP
 get process | where name == "sleep" | stop process   # from the pipeline
+get process | where name == "sleep" | send signal SIGHUP   # the signal is the selector
 ```
+
+`send signal` is the pipeline spelling: `kill process` names a process and takes the signal as
+an option, `send signal` names the signal and takes the processes from the pipeline. The child
+dies of exactly that signal — a `sleep` sent `SIGTERM` exits 143.
 
 | | `stop process` | `kill process` |
 |---|---|---|
@@ -89,17 +134,38 @@ Both answer with one result per target:
 
 ```text
 local://~ > get process 1 | stop process
-TARGET                                     OPERATION  STATUS  CHANGED  DURATION
-ono.process/1[1, 2026-08-20T14:55:06.25Z]  stop       failed  false       492us
+TARGET                               OPERATION         STATUS  CHANGED  DURATION
+ono.process/1[1, 2026-08-27T13:3...  ono.process.stop  failed  false       826us
 ```
 
 That row is data. Pipe it:
 
 ```text
 get process | where name == "worker" | stop process | where status == failed | count
+get process 1 | stop process | select error | to json      # the structured refusal
 ```
 
-**In v0.2.0 a failed result still exits 0.** Check the rows.
+**A `failed` row makes the exit status 1.** `ono -c 'stop process 4000000'` answers one failed
+row (`io.not_found`, "the process is gone") and exits 1; a script can rely on the status and
+still read the rows. One rough edge: `select error.code` on such a row projects the whole error
+value under `code` rather than the code string — select `error` whole and read it from there.
+
+## Priority
+
+```text
+local://~ > get process 2602442 | set process --priority 10
+TARGET                               OPERATION        STATUS   CHANGED  DURATION
+ono.process/1[2602442, 2026-08-2...  ono.process.set  success  true        753us
+
+local://~ > get process 2602442 | set process --priority -5
+TARGET                                OPERATION        STATUS  CHANGED  DURATION
+ono.process/1[2602442, 2026-08-27...  ono.process.set  failed  false       781us
+```
+
+`set process --priority <int>` is `setpriority(2)`: niceness from -20 to 19. Lowering the
+priority of your own process succeeds and `/proc/<pid>/stat` shows the new niceness; raising it
+needs `CAP_SYS_NICE`, and an ordinary user gets one failed row with `io.permission_denied` and
+exit status 1. The privileged success path is not part of the acceptance suite.
 
 ## Watching
 
@@ -107,7 +173,7 @@ get process | where name == "worker" | stop process | where status == failed | c
 watch process                       # live table, updates in place, Ctrl-C to stop
 watch process --every 5s
 watch process 4419                  # one process
-watch process &                     # park it as a job
+watch process &                     # park it as a job — `get job` lists it as kind native
 watch process --every 1s | to json  # a stream of event values
 ```
 
@@ -139,15 +205,46 @@ Cycles are marked `(already shown)` rather than looping.
 
 ## Jobs
 
-`get job` is declared, and no provider answers `job` in this build:
+`get job` answers the session's jobs as `ono.job/1` records — backgrounded external pipelines
+and detached native ones alike:
 
 ```text
+local://~ > sleep 5 &
+[%1]
 local://~ > get job
-ono: Ono-Sendai-E0102 no provider answers `job`
+ID  STATE    KIND      COMMAND           STARTED
+ 1  running  external  /usr/bin/sleep 5  2026-08-27 18:38:26 +02:00
+
+local://~ > watch process --every 200ms &
+[%2]
+local://~ > get job | select id kind state command
+ID  KIND      STATE    COMMAND
+1   external  running  /usr/bin/sleep 5
+2   native    running  watch process --every 200ms
 ```
 
-The shell's own job control is alive and well, just under different names — `jobs`, `fg`, `bg`,
-`&`. See [Running Unix Programs](Running-Unix-Programs).
+Each record carries `id`, `kind`, `state`, `command`, `started`, `pids`, `process_group`,
+`exit_status` and `current`; `get job 1` resolves one by its number. The shell's own job control
+— `jobs`, `fg`, `bg`, `&`, `kill %N` — is the same table under its Unix names. See
+[Running Unix Programs](Running-Unix-Programs).
+
+## Standing inside a process
+
+```text
+local://~ > enter process 1
+local://process/1 > get process | select pid name
+PID  NAME
+1    systemd
+local://process/1 > inspect process | select pid | to json
+[{"pid":1}]
+local://process/1 > get context
+DEPTH  KIND    TARGET   IDENTITY  SELECTOR
+0      local   null     null      null
+1      object  process  1         --process 1
+```
+
+Inside the frame `get process`, `inspect process` and `trace process` need no selector. See
+[Context and Navigation](Context-and-Navigation).
 
 ## Recipes
 

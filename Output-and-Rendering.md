@@ -41,17 +41,47 @@ name:
 get process | take 2 | select pid name {user: user.name}
 ```
 
-### Truncation is always visible
+### Truncation is always visible, and a narrow terminal stacks
 
-On a narrow terminal:
+When the row does not fit, the widest columns give up cells first:
 
 ```text
-PID  NAME    CPU  ME...  USER
-  1  sy...  null  16...  on...
+PID  NAME      CPU     MEMORY  USER
+  1  systemd  null  17.27 MiB  ono.us...
 ```
 
 The `...` marks a cell that did not fit. The value behind it is untouched — serialise it, pipe
 it, or `inspect` it and you get all of it.
+
+A column is never shortened below eight cells, though. When the terminal is too narrow for
+even that — the same query at 30 columns — the renderer switches to stacked records, one
+`label value` line per field, nothing cut:
+
+```text
+pid    1
+name   systemd
+cpu    null
+memory 17.27 MiB
+user   ono.user/1 {uid: 0}
+```
+
+The threshold is the renderer's, not a setting; redirected output is laid out for 80 columns
+and never stacks for width.
+
+### Long tables stop at a visible line
+
+A table shows at most `render.table.max_rows` rows (default 1000) and then says how many it left
+out:
+
+```text
+local://~ > set config render.table.max_rows = 2; get process | take 5
+PID  NAME       CPU     MEMORY  USER
+  1  systemd   null  17.27 MiB  ono.user/1 {uid: 0}
+  2  kthreadd  null        0 B  ono.user/1 {uid: 0}
+... 3 more
+```
+
+`0` shows every row. Serialisation (`to json`, `to csv`) is never truncated.
 
 ## Choosing a rendering yourself
 
@@ -78,8 +108,8 @@ local://~ > echo hi | format hex
 00000000  68 69 0a                                         |hi.|
 ```
 
-`--columns pid name` overrides the default column set. `--max-rows` is declared and ignored in
-v0.2.0.
+`--columns pid name` overrides the default column set. `--max-rows N` truncates at N with the
+same `... N more` line; without it, `format table` reads `render.table.max_rows`.
 
 There is no `format json`. Rendering and serialising are different jobs, and the shell will tell
 you so:
@@ -114,8 +144,8 @@ Which makes `to json` deliberately one-way: `to json | from json` gives you back
 plain maps, not the schema identity. That is the cost of an explicit boundary, and it is
 cheaper than the alternative.
 
-`--pretty` indents. `--human` is supposed to emit display forms like `1.2 GiB` and is ignored in
-v0.2.0, so you get canonical values whether you ask for them or not.
+`--pretty` indents. `--human` emits display forms instead — `{"memory":"17.27 MiB"}` where
+the canonical value is `18104320` — for a reader that is a person rather than a program.
 
 ## Parsing: `from`
 

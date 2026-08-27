@@ -2,7 +2,8 @@
 
 Ono's help is generated from the same registries the shell dispatches from, so it cannot drift
 from what the shell actually does. If `help` describes it, that description is the contract —
-though, as everywhere in v0.2.0, the contract may be larger than the implementation.
+and on the `implementation` branch documented here every one of the 170 commands it describes
+runs.
 
 ## `help`
 
@@ -29,17 +30,21 @@ local://~ > help get process
 get process  —  Enumerate or resolve processes.
 
 SYNOPSIS
-  get process [pid] [name] [--user <ref<ono.user/1>>] [--tree]
+  get process [pid] [name] [--user <ref<ono.user/1>>] [--group <ref<ono.group/1>>] [--tree]
 
 SELECTORS
   pid           int
-                  Resolve one process by id, as in `get process 4419`.
+                  Resolve one process by id, as in `get process 4419` (spec §6.1).
   name          string
                   Resolve processes whose name matches exactly.
 
 OPTIONS
   --user        ref<ono.user/1>
+                  Restrict to processes of one user.
+  --group       ref<ono.group/1>
+                  Restrict to processes whose effective group is this one.
   --tree        bool
+                  Emit the parent/child structure rather than a flat stream.
 
 TYPES
   input         null
@@ -67,10 +72,11 @@ The **SAFETY** block is the one people skip and shouldn't: privilege, the provid
 required, and the risk class (`read`, `observe`, `mutate`, `destructive`) before you run
 anything.
 
-**The catch:** `help` describes the registry, not this build. It will happily document
-`read file`, which does not run. `phase` is a hint — but the honest test is to run the command
-and see whether it says *"declared but this build implements nothing for it"*. Or check
-[Command Index](Command-Index), which lists exactly what works.
+`phase` is the letter of the specification's build phase (A–J) the command belongs to;
+`stability` is `stable` or `experimental`, and the experimental ones (63 of 170 — `tail`,
+`join`, `diff`, the container mutations, the journal, …) may still change shape. What `help`
+describes, the build runs; what is still *shallow* is on
+[What Is Not Built Yet](What-Is-Not-Built-Yet).
 
 ## `explain`
 
@@ -117,7 +123,25 @@ PIPELINE
    resolution   `ls` is not a native command
    input        bytes
    output       bytes
+   demand       bytes (stdout is not a terminal)
+   adaptation   raw (no adapter)
+   streaming    yes
 ```
+
+And `resolve command` answers the narrower question — *which stage of the resolution order
+claims this word* — as a record:
+
+```text
+local://~ > resolve command ls
+SPELLING  KIND      SUMMARY                             STABILITY
+ls        external  an external program at /usr/bin/ls  null
+local://~ > resolve command get
+SPELLING  KIND    SUMMARY                           STABILITY
+get       native  Obtain current objects or state.  null
+```
+
+`kind` is `keyword`, `function`, `alias`, `native` or `external`, in the order the shell tries
+them; a name nothing claims is E0101.
 
 ## `type` and `inspect`
 
@@ -149,8 +173,11 @@ Which means you can answer questions about the shell with the shell:
 ```text
 get command | group verb
 get command | where privilege == "elevated" | select spelling
-get command | where phase == "planned" | count
+get command | where stability == "experimental" | count
 ```
+
+(`get command | where phase == "planned" | count` used to be the way to count what no phase
+delivered. It is `0` now, and `phase` only ever holds a letter.)
 
 ## Completion
 
@@ -169,10 +196,17 @@ s1.ono      s3.ono      service     socket
 s2.ono      sample.txt  session
 ```
 
-Note that the candidate list mixes targets with filenames, and that field-name completion after
-`where` does not exist in v0.2.0 — the specification wants
-`get process | where <Tab>` to offer `pid ppid name cpu memory …`, and that has not landed. Use
-`type get process` to see the fields instead.
+The candidate list mixes targets with filenames. After `where`, `select`, `sort` and friends,
+Tab offers the **fields of the schema flowing into that stage**:
+
+```text
+get process | where na<Tab>      →  get process | where name
+```
+
+The schema is known before anything runs, so the candidates come from `ono.process/1`, not
+from a wordlist — and not from running `get process`. One limit: after an adapted external
+stage (`lsblk | where <Tab>`) the incoming schema is not yet known to completion; `type` still
+tells you.
 
 ## History
 

@@ -6,18 +6,19 @@ machine observed them.
 
 | Command | Status |
 |---|---|
-| `link host` | works |
-| `get link` | works |
-| `enter link` | works |
-| `leave` | works |
-| `get host`, `test host`, `connect host`, `trace host`, `watch host` | declared |
-| `detach link`, `add/remove/set/rename link`, `watch link`, `trace link` | declared |
+| `link host`, `get link`, `enter link`, `leave` | works |
+| `get host`, `add/set/remove host`, `test host`, `connect host`, `trace host`, `watch host` | works |
+| `detach link`, `add/set/rename/remove link`, `watch link`, `trace link` | works |
+| `--agentless` | recorded and visible; the agent still answers (see below) |
+
+Every command of the family runs on the `implementation` branch documented here. What is still
+shallow is listed honestly at the end of the page.
 
 ## Making one
 
 ```text
 local://~ > link host prod-db
-linked prod-db (ssh): process file dir user group env mount filesystem interface route neighbor socket connection service
+linked prod-db (ssh): process signal file dir user group env mount filesystem device package container image interface route neighbor socket connection journal log job link host plugin capability audit assistant model finding dns port service session
 ```
 
 That line is the negotiation result: the transport, and the targets the far end offered. What
@@ -36,7 +37,7 @@ avoids. So `ono` must be installed on the remote host and your key must already 
 
 ```text
 local://~ > link host loop --transport local
-linked loop (local): process file dir user group env mount filesystem …
+linked loop (local): process signal file dir user group env mount filesystem device package …
 ```
 
 `--transport local` spawns *this very binary* as `ono --agent` over a pipe pair. Everything
@@ -48,7 +49,8 @@ without touching a server.
 
 ```text
 local://~ > get link
-loop  local  connected  process file dir user group env mount filesystem …
+NAME  HOST  TRANSPORT  MODE   STATE      TARGETS
+loop  loop  local      agent  connected  [process, signal, file, dir, user, g...
 
 local://~ > enter link loop
 loop:///tmp/onosbx > get process | take 2 | select pid name
@@ -59,8 +61,85 @@ loop:///tmp/onosbx > leave
 local:///tmp/onosbx >
 ```
 
-The prompt's first segment is the link. `ono.link/1` is `name`, `transport` (`ssh` or `local`),
-`state` (`connected` or `closed`) and `targets`.
+The prompt's first segment is the link. `get link` is a `stream<ono.link/1>` like any other
+table — `name`, `host`, `transport` (`ssh` or `local`), `mode` (`agent` or `agentless`), `state`
+(`defined`, `connected`, `closed`) and `targets`; `to json` adds `protocol` and the negotiated
+`providers`. So `get link | where state == "connected" | count` is an ordinary pipeline.
+
+## Hosts are objects too
+
+`get host` enumerates the hosts the shell knows about, with where each came from:
+
+```text
+local://~ > get host
+NAME     ADDRESS    SOURCE      LINK  TRANSPORT
+prod-db  10.4.2.12  ono         null  null
+devbox   10.4.2.11  ssh-config  null  null
+```
+
+Three sources feed it: your `~/.ssh/config` (`ssh-config`, with `user` and `port` where the
+file sets them), the shell's own host file (`ono`, written by `add host`), and the links
+currently held (`link`). Editing the shell's own list is a mutation with an `ActionResult` row:
+
+```text
+local://~ > add host prod-db --address 10.4.2.12
+TARGET               OPERATION     STATUS   CHANGED  DURATION
+ono.host/1[prod-db]  ono.host.add  success  true        168us
+local://~ > set host prod-db --address 10.4.2.13 | select status changed | to json
+[{"changed":true,"status":"success"}]
+local://~ > remove host prod-db | select status | to json
+[{"status":"success"}]
+```
+
+`test host` runs the handshake and reports what it negotiated, without keeping anything:
+
+```text
+local://~ > test host loop
+HOST  PORT  PROTOCOL  REACHABLE  DURATION  ERROR
+loop  null  ono       true            9us  null
+local://~ > test host loop | select agent protocol_version | to json
+[{"agent":"ono/0.2.0","protocol_version":1}]
+```
+
+A host that cannot be reached is a structured refusal, after ssh has said its piece:
+
+```text
+local://~ > test host nowhere.invalid --timeout 2s
+ssh: Could not resolve hostname nowhere.invalid: Name or service not known
+ono: Ono-Sendai-E0601 the remote link is not available: the peer closed the link without answering
+```
+
+## Link definitions: recorded, not connected
+
+`add link` records a link without establishing it; `set link` and `rename link` change the
+record; `remove link` forgets it — and tears the link down if it is up:
+
+```text
+local://~ > add link staging --host 10.4.2.20 --transport ssh
+TARGET           OPERATION     STATUS   CHANGED  DURATION
+{name: staging}  ono.link.add  success  true         18us
+local://~ > set link staging --transport local; rename link staging preprod; get link
+NAME     HOST       TRANSPORT  MODE   STATE    TARGETS
+preprod  10.4.2.20  local      agent  defined  []
+```
+
+`state: defined` with an empty target list is the tell: nothing has been negotiated yet.
+
+## Detach keeps, remove tears down, connect is one-shot
+
+```text
+loop:///tmp > detach link loop
+TARGET        OPERATION        STATUS   CHANGED  DURATION
+{name: loop}  ono.link.detach  success  true         13us
+local:///tmp > get link | select name state
+NAME  STATE
+loop  connected
+```
+
+`detach link` pops the context frame and leaves the link established, so a later `enter link`
+is instant. `remove link` closes it and forgets it (`get link` is `[]` afterwards).
+`connect host loop --transport local` does the opposite of `link host`: it opens the link,
+enters it, and when you `leave` the link is gone.
 
 ## Provenance says which machine
 
@@ -80,6 +159,61 @@ that actually observed the record, not the last hop.
 
 An unavailable provider on the far side is mounted too, marked unavailable with its reason, so
 "the remote has no systemd" stays distinguishable from "there are no services".
+
+## Watching and tracing a link
+
+`watch link` and `watch host --every 1s` stream `ono.link-event/1` / `ono.host-event/1`
+snapshots (`kind: snapshot`), and `trace link` / `trace host` draw what the link offers:
+
+```text
+local://~ > trace host loop
+host/loop
++-- link -> link/loop
+|   +-- offers -> linux.procfs
+|   +-- offers -> linux.fs
+|   +-- offers -> linux.nss
+|   +-- offers -> ono.session
+…
+```
+
+`watch host` polls reachability on the interval you give it; it does not probe the host
+between polls.
+
+## Mutations cross the link, and `explain` says so
+
+A mutation inside a link runs on the far side and answers with the same `ActionResult` rows it
+would locally — here a pid nothing answers to:
+
+```text
+loop:///tmp > stop process 4000000
+TARGET                  OPERATION         STATUS  CHANGED  DURATION
+ono.process/1[4000000]  ono.process.stop  failed  false         1ms
+```
+
+Before you run one, `explain` inside a link adds two blocks the local plan does not have:
+
+```text
+loop:///tmp > explain stop process 1
+PIPELINE
+1. stop process 1
+   …
+   risk         mutate
+
+EXECUTION CONTEXT
+   link         loop (remote)
+   transport    local
+   mode         agent
+   identity     william
+
+MUTATION
+   stage        1. stop process 1
+   operation    signal TERM
+   targets      null | stream<ono.process/1>
+   risk         mutate + remote
+   privilege    conditional
+```
+
+`risk mutate + remote` is the line to read twice.
 
 ## Capabilities cross the link typed
 
@@ -101,16 +235,23 @@ as *destructive*: an unintelligible claim is over-stated, never under-stated.
 - Closing a link closes stdin and reaps the child rather than killing it, so the agent gets to
   exit cleanly instead of racing a signal.
 
-## What does not work yet
+## What is still shallow
 
-- **Agentless mode.** `--agentless` is declared. Without `ono` on the far side, `link host`
-  fails; there is no reduced provider set over plain ssh yet.
-- **Mutations across a link.** The mounted remote provider refuses `act` with
-  `provider.unsupported` rather than forwarding an action whose arguments it cannot faithfully
-  reconstruct. A silently dropped signal on a remote `stop` would be exactly the kind of lie the
-  design exists to prevent, so it refuses instead. Reads, watches and traces cross fine.
-- **The rest of the family.** `get host`, `test host`, `detach link`, `rename link` and friends
-  are declared only.
+- **Agentless mode is recorded, not served.** `link host loop --transport local --agentless`
+  gives a link whose `mode` is `agentless` — and the link line says exactly what happens:
+
+  ```text
+  linked loop (local, agentless requested — served by the agent until the fallback exists): …
+  ```
+
+  There is no reduced provider set over plain ssh yet, so a host without `ono` installed still
+  fails the handshake. The flag is honest about itself everywhere the link is shown.
+- **`watch host` polls; it does not probe.** The events are snapshots of what the shell
+  already knows about the host.
+- **`trace link` shows the offered providers**, not the multiplexed streams the contract
+  promises.
+- The piped forms `get link | remove link` and `get link | detach link` are not exercised by
+  the project's tests; use the name.
 
 ## Recipes
 
@@ -126,6 +267,13 @@ link host prod-db
 enter link prod-db
 get socket --listening | select local.port protocol
 leave
+
+# record a box now, connect later
+add link staging --host 10.4.2.20 --transport ssh
+get link | where state == "defined"
+
+# is the box up, and what does its agent offer
+test host prod-db | select reachable agent providers
 
 # compare two machines
 link host a
