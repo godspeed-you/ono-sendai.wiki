@@ -117,6 +117,7 @@ runtime is called KUANG/11, and yes, the naming is entirely on purpose. See
 [Under the Hood](Under-the-Hood) if you want the project's own documents — the specification,
 a hundred-odd architecture decision records, and the gate that has to go green.*
 
-**Version documented here:** the `implementation` branch after the run of 2026-08-27. The
-binary still answers `ono --version` with `ono 0.2.0`; whether and when this becomes a release
-is the user's decision, not the wiki's. Linux only.
+**Version documented here:** the `implementation` branch after the run of 2026-08-27, which
+answers `ono --version` with `ono 0.3.0`. Installable `.deb`/`.rpm` packages for x86_64 and
+aarch64 ship with the `v0.3.0` release — see [Install](Install); the tag is the user's to set.
+Linux only.

@@ -1,7 +1,7 @@
 # Recipes
 
 Things that work today, each one run against the `implementation` branch after the 2026-08-27
-run (`ono --version` still says 0.2.0). Steal freely.
+run (`ono --version` says 0.3.0 there). Steal freely.
 
 ## Triage a machine you just logged into
 

@@ -98,7 +98,7 @@ local://~ > test host loop
 HOST  PORT  PROTOCOL  REACHABLE  DURATION  ERROR
 loop  null  ono       true            9us  null
 local://~ > test host loop | select agent protocol_version | to json
-[{"agent":"ono/0.2.0","protocol_version":1}]
+[{"agent":"ono/0.3.0","protocol_version":1}]
 ```
 
 A host that cannot be reached is a structured refusal, after ssh has said its piece:

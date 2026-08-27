@@ -14,8 +14,9 @@ existence — a `trace container` that only knows the image edge, a `tail file` 
 that map lives in [What Is Not Built Yet](What-Is-Not-Built-Yet). The shell's own builtins are
 at the bottom of this page.
 
-This page documents the `implementation` branch after the 2026-08-27 run; `ono --version`
-still prints `0.2.0`, and the user decides when the branch becomes a release.
+This page documents the `implementation` branch after the 2026-08-27 run; a build from it
+answers `ono --version` with `ono 0.3.0`, and the user decides when the branch becomes the
+tagged `v0.3.0` release.
 
 You can ask the shell directly:
 

@@ -3,7 +3,7 @@
 Type `ono`. You get a line that looks like this:
 
 ```text
-Ono-Sendai/0.2.0  local  linux/x86_64
+Ono-Sendai/0.3.0  local  linux/x86_64
 local://~ >
 ```
 

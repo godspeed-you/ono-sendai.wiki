@@ -16,7 +16,7 @@ deliberately and everything is predictable; expect a table to be an API and you 
 `NO_COLOR` is honoured whenever it is set, whatever its value — the convention says so, and a
 capable terminal does not get to overrule someone who asked for plain output.
 
-The identity line (`Ono-Sendai/0.2.0  local  linux/x86_64`) is printed only when stdin and
+The identity line (`Ono-Sendai/0.3.0  local  linux/x86_64`) is printed only when stdin and
 stdout are both terminals. It never appears for `-c`, for a script, or when output is
 redirected, which is what makes redirected output deterministic.
 

@@ -3,7 +3,9 @@
 For the people who want to read along with the project rather than just use it. Everything
 below lives in the [repository](https://github.com/godspeed-you/ono-sendai). This wiki
 documents the `implementation` branch after the run of 2026-08-27; `main` still carries the
-v0.2.0 release, and `ono --version` prints `0.2.0` on both.
+v0.2.0 release. The workspace version on `implementation` is 0.3.0, so a build from it answers
+`ono --version` with `ono 0.3.0`; the `v0.3.0` tag is set by the user on `main` when the
+branch is promoted.
 
 ## The documents that matter
 
@@ -115,7 +117,9 @@ Roughly 2 000 outcome tests across the workspace.
 ```bash
 scripts/gate.sh            # format, lint, test, contract check, docs
 scripts/acceptance.sh      # a container, the real binary as a login shell, network cut
-scripts/release-check.sh   # both, plus the release checklist
+scripts/release-check.sh   # both, plus the packages and the release checklist
+scripts/package.sh         # build the .deb and .rpm into dist/ (in a pinned container)
+scripts/package-check.sh   # install and run them in fresh Debian and Fedora containers
 ```
 
 The middle one is the interesting one: it builds a clean Debian image, installs `ono` as an
@@ -132,7 +136,7 @@ implementation belongs on the `implementation` branch.
 ## Branches and tags
 
 - `main` — the released product (`v0.2.0`), the specification, the harness. Releases are
-  tagged from here.
+  tagged from here; `v0.3.0` will be, when the user promotes `implementation`.
 - `implementation` — where work happens; promoted to `main` deliberately, by a human. This
   wiki documents it as of 2026-08-27, after every declared command was built; whether and when
   that becomes a release is the user's call.

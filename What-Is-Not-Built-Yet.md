@@ -7,7 +7,8 @@ listed 114 declared commands that refused to run. On the `implementation` branch
 real behaviour: a result, a structured usage error, a not-found, or a `failed` row of an
 `ono.action-result/1` stream with exit status 1. What remains is **depth and proof**, not
 existence, and that is what this page maps now. Every claim below was run against the binary.
-`ono --version` still prints `0.2.0`; the user decides when the branch becomes a release.
+A build from the branch answers `ono --version` with `ono 0.3.0`; the `v0.3.0` tag is the
+user's to set when the branch is promoted.
 
 The per-command view is in the [Command Index](Command-Index). The project's own list is
 `docs/STATE.md` → *Next up* in the repository; this page is the user-facing reading of it.
