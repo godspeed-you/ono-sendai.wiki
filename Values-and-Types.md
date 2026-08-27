@@ -1,0 +1,194 @@
+# Values and Types
+
+The whole point of Ono is that a process stays a process all the way down the pipe. This page
+is what "stays a process" actually means.
+
+## The value model
+
+```text
+null  bool  int  float  decimal  string  bytes  path
+timestamp  duration  bytesize  regex  uuid  ip  ipnetwork  port
+list<T>  map<K,V>  record  stream<T>  enum  error
+```
+
+Semantic scalars matter more than they look. `512MiB`, `10s`, `192.0.2.4` and `/etc/passwd`
+are not four strings that happen to be spelled differently — they compare, sort and render
+according to what they are.
+
+```text
+local://~ > let b = 512MiB
+local://~ > $b
+VALUE
+512.00 MiB
+
+local://~ > let d = 2h
+local://~ > $d
+VALUE
+2h 00m
+```
+
+(Note that `echo $d` prints `7200000000000ns`: `echo` is a words-mode program and gets the
+canonical string. The renderer's friendly form is for values that reach the *renderer*.)
+
+## Records and schemas
+
+A record is a map with a stable schema and a semantic type name. `get process` produces
+`ono.process/1`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `pid` | `int` | required |
+| `ppid` | `int?` | null for init, or when the parent is not visible |
+| `name` | `string` | required |
+| `command` | `list<string>?` | the full argv |
+| `executable` | `path?` | null when the link is unreadable |
+| `user` / `group` | `ref<ono.user/1>` / `ref<ono.group/1>` | keeps the numeric id when the name will not resolve |
+| `state` | `enum` | `running sleeping disk-sleep stopped tracing-stop zombie dead idle unknown` |
+| `cpu` | `float` (percent) | **null until a second sample exists** |
+| `memory` / `virtual_mem` | `bytesize?` | RSS and VSZ |
+| `threads` | `int?` | |
+| `started` | `timestamp?` | part of the identity |
+| `cwd` | `path?` | null when not readable by you |
+| `service` | `ref<ono.service/1>?` | null when the process belongs to none |
+
+`type` tells you a schema without you having to look it up:
+
+```text
+local://~ > type get process
+SUBJECT      TYPE                   SCHEMA         FIELDS
+get process  stream<ono.process/1>  ono.process/1  [{name: pid, type: int, …
+```
+
+Field access is what you would hope:
+
+```text
+get process | where user.name == "root" | count
+get socket --listening | select local.port state
+```
+
+### Identity is not the same as the display name
+
+Every schema declares which fields *are* the object. A process is `(pid, started)`, so a
+recycled pid is a different object rather than the same one behaving strangely. A file is
+`(device, inode)` — the path is a reference, the inode is identity.
+
+```text
+local://~ > get file /etc/hostname | inspect | select identity schema
+{device: 8:2, inode: 527071}   ono.file/1
+```
+
+This is what makes `watch` able to update a row in place honestly. See
+[Live Watching](Live-Watching).
+
+## Provenance travels with the value
+
+```text
+local://~ > get file /etc/hostname | inspect | select provenance | to json --pretty
+[
+  {
+    "provenance": {
+      "confidence": null,
+      "link": "local",
+      "observed": "2026-08-27T10:39:27.203949765Z",
+      "provider": "linux.fs",
+      "schema": "ono.file/1",
+      "source": "/etc/hostname"
+    }
+  }
+]
+```
+
+Which provider answered, when it looked, what it read, and whether the value crossed a remote
+link. Not a debugging aid bolted on the side — part of the value, all the way through the pipe.
+
+## `inspect` is the honest view
+
+```text
+get process | where pid == 1 | inspect
+```
+
+For every field you get name, type, value **and access**: `known`, `unknown`, or an error.
+That third case is the whole reason the value model exists:
+
+```text
+{"access": "known",   "name": "size", "type": "bytesize", "value": 12}
+{"access": "unknown", "name": "ppid", "type": "int",      "value": null}
+{"name": "cwd", "value": {"error": {"code": "io.permission_denied", …}}}
+```
+
+"I could not read this" and "this is zero" are different facts, and Ono refuses to blur them.
+
+## Null, and the three kinds of absence
+
+| Situation | What you get |
+|---|---|
+| the field is not in the schema | `type.unknown_field` **before anything runs** |
+| the field exists, the value is unknown | `null` |
+| the field could not be read | an `Error` value in that field |
+
+Comparisons involving `null` are three-valued: `null > 20` is `null`, not `false`. `and`, `or`
+and `not` follow Kleene logic, so `null and false` is `false`.
+
+One deliberate exception, because everyone writes it: `x == null` and `x != null` are ordinary
+true/false identity tests.
+
+`where` keeps a value only when the predicate is exactly `true`. So:
+
+```text
+get process | where cpu > 20        # excludes every process whose cpu is null — which is all of them
+get process | where cpu == null     # matches them instead
+```
+
+And an error in a predicate excludes the value **and** reports the error, rather than quietly
+counting as "no match". Conflating "I am not allowed to see this process's memory" with "this
+process is small" is exactly the ambiguity this shell exists to remove.
+
+## Tables are a rendering, never a value
+
+```text
+PID  NAME     CPU   MEMORY     USER
+1    systemd  null  16.88 MiB  ono.user/1 {uid: 0}
+```
+
+Column widths, ordering and truncation never leak into pipeline semantics. On a narrow terminal
+the same stream renders with visibly truncated cells (`sy...`), and piped it renders as plain
+deterministic values — identical data, different number of characters. Truncation is always
+visible, and copying or serialising still gives you the whole value. See
+[Output and Rendering](Output-and-Rendering).
+
+Two consequences worth knowing:
+
+- A `ref<…>` renders as `ono.user/1 {uid: 0}` in a table. Reach through it for something
+  readable: `select pid name {user: user.name}`.
+- `select pid name user.name` fails with *"declares `name` twice"* — `user.name` projects onto
+  the field name `name`, which collides. The record literal above is the fix, and it is also
+  how you compute:
+
+```text
+get process | sort memory desc | take 5 | select name {mib: memory / 1MiB}
+```
+
+## One gap worth knowing: timestamps
+
+There is no timestamp literal in v0.2.0. `2026-01-01T00:00:00Z` parses as a field path, a
+string will not compare against a timestamp, and `now()` is declared but not callable. So the
+specification's elegant `where modified < now() - 7d` does not run yet.
+
+Sorting by time works perfectly, which covers most of what people actually want:
+
+```text
+find file /var/log | sort modified desc | take 20 | select path modified
+get process | sort started desc | take 10 | select pid name started
+```
+
+## Schema evolution, briefly
+
+Adding an optional field is backward compatible. Adding a required one, renaming, removing, or
+changing what a unit means is a new schema version — hence the `/1` in `ono.process/1`. The
+project's gate fails a provider that emits anything outside the schema it advertises, which is
+why you can write `where state == "zombie"` and trust the enum.
+
+---
+
+Next: [Pipelines](Pipelines) for how these values move, or
+[Data Transforms](Data-Transforms) for what you can do to them.

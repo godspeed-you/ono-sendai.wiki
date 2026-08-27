@@ -1,0 +1,305 @@
+# The Language
+
+Ono's grammar is small on purpose. There is one shape for commands, one shape for pipelines,
+and one genuinely clever idea — *argument modes* — that removes the ambiguity every other
+shell papers over with quoting rules.
+
+## The canonical shape
+
+```text
+<verb> <target> [selector] [arguments] [options]
+```
+
+```text
+get process
+get process 4419
+get service nginx
+restart service nginx
+get file ./src --recursive
+```
+
+Verbs are a curated vocabulary of 55 words (`help verbs`); targets are the 60 nouns
+(`help targets`). A module reuses an existing verb whenever the meaning matches, which is why
+you can guess `stop service` correctly after learning `stop process`.
+
+## Pipelines
+
+```text
+producer | transform | transform | consumer
+```
+
+```text
+get process | where memory > 1GiB | sort memory desc | take 10
+```
+
+Plus the operators you already know:
+
+```text
+cmd &&  other     run other only if cmd succeeded
+cmd ||  other     run other only if cmd failed
+cmd ;   other     two statements
+cmd &             detach into a job
+```
+
+## Argument modes — the one idea to internalise
+
+Every head word is either a **words-mode** head or an **expression-mode** head, and which one
+it is is known from the word alone, before any registry is consulted.
+
+**Words mode** — external commands, native `verb target` commands, and `to` / `from` /
+`format`. Bare words are word atoms and keep their source text. `<` `>` `>>` are redirections.
+
+```text
+cargo build > build.log
+get file ./src --recursive
+```
+
+**Expression mode** — `where select sort group take skip each reduce count measure join diff`
+and the statement keywords `if while let return match`. Bare identifiers are field paths, so
+nothing needs quoting. `<` and `>` are comparisons and there is no redirection.
+
+```text
+get process | where memory > 1GiB | select pid name | sort memory desc
+```
+
+That is why `sort memory desc` needs no quotes and `where memory > 1GiB` is not trying to write
+a file called `1GiB`. The editor can also colour a line correctly while you are still typing it,
+because the decision never depends on what a name resolves to.
+
+Crossing between the two:
+
+```text
+echo (1 + 2)                   # a parenthesised expression inside a words-mode argument
+where name == "systemd"        # a quoted string is a word wherever a word is expected
+```
+
+The grammar also allows a *pipeline* inside those parentheses, but v0.2.0 does not capture its
+values — see the sharp edges below.
+
+## Expressions
+
+Operators, loosest first:
+
+| Precedence | Operators |
+|---|---|
+| 1 | `or` |
+| 2 | `and` |
+| 3 | `==` `!=` |
+| 4 | `<` `<=` `>` `>=` |
+| 5 | `in` `not in` `~=` `!~=` |
+| 6 | `+` `-` |
+| 7 | `*` `/` `%` |
+| 8 | `not x` `-x` |
+| 9 | `.` `?.` `[…]` `(…)` |
+
+```text
+get process | where memory > 1GiB and user.name != "root"
+get process | where name ~= /postgres|redis/
+get process | where pid in [1, 2, 3]
+get process | where not (state == "sleeping")
+```
+
+`~=` is a regex match, and regexes are always explicit — `/…/` with optional `i`, `m`, `s`, `x`
+flags. Nothing is ever *implicitly* a pattern.
+
+`?.` is null-safe field access: it yields `null` where `.` would fail.
+
+## Literals
+
+```text
+42   -7   0x1f   0b1010   1_000_000        integers (no octal)
+1.5  2.5e-3                                floats
+"double quoted, with \n escapes and $vars"
+'raw, no escapes, no interpolation'
+/regex/i
+true  false  null
+[1, 2, 3]                                  a list
+{name: "x", port: 80}                      a record
+127.0.0.1   ::1                            IP addresses, where an operand is expected
+```
+
+A `{ … }` is a record when the first token after the brace is `name:`; otherwise it is a block.
+One token of lookahead, no ceremony.
+
+### Units are part of the value
+
+A number with a suffix glued to it is a semantic scalar. The suffix must touch the number:
+`512MiB` is one token, `512 MiB` is two.
+
+| Dimension | Suffixes |
+|---|---|
+| byte size | `B` `KiB` `MiB` `GiB` `TiB` `PiB` and `KB` `MB` `GB` `TB` `PB` |
+| duration | `ns` `us` `ms` `s` `m` `h` `d` `w` |
+| ratio | `%` |
+
+```text
+local://~ > echo (1GiB == 1024MiB)
+true
+local://~ > echo (1GB == 1000MB)
+true
+local://~ > get process | where memory > 10s
+ono: Ono-Sendai-E0203 cannot compare bytesize and duration: incompatible units
+```
+
+The binary and decimal families are both accepted and are *not* the same thing, which is the
+correct amount of pedantry for a systems tool. `m` is minutes; there is no month suffix,
+because a month is not a fixed span of time and pretending otherwise causes incidents.
+
+## Words mode in detail
+
+### Escapes and quoting
+
+```text
+echo My\ Documents        # backslash carries the next character into the word
+echo 'raw $notvar'        # single quotes: no escapes, no interpolation
+echo "cooked $HOME"       # double quotes: escapes and interpolation
+```
+
+### Expansion order
+
+Tilde, then variables, then globs — each applied to the result of the previous step, and each
+applied only to the word's own source text.
+
+```text
+local://~ > echo ~/projects
+/home/you/projects
+local://~ > echo *.txt
+notes.txt report.txt
+```
+
+### A variable is one argument
+
+```text
+local://~ > let f = "My Documents"
+local://~ > printf "[%s]\n" $f
+[My Documents]
+```
+
+No word splitting. No second round of globbing. A value's content cannot change a command's
+structure — which removes an entire genre of shell bug and a decent share of shell injection.
+A list splices into several arguments, because it genuinely is several values.
+
+### Redirection
+
+```text
+cmd > file      cmd >> file      cmd < file
+cmd 2> err.log  cmd 2>&1
+```
+
+The file descriptor prefix must touch the operator: `2>`, not `2 >`. Redirections exist only on
+words-mode stages, which are exactly the stages that deal in bytes.
+
+## Variables
+
+```text
+let limit = 1GiB
+let name = "postgres"
+```
+
+`let` is the only binding form; rebinding is another `let`.
+
+**`let` does not capture a pipeline's values in v0.2.0.** Write
+`let hot = get process | where memory > 1GiB` and the pipeline runs, prints its table, and
+binds `$hot` to the *exit status*. Bind literals and expressions; keep object work inside one
+pipeline. `$NAME` resolves the shell binding
+first and the environment second; `$env.NAME` skips straight to the environment.
+
+```text
+$status     the exit status of the last statement
+$?          the same thing, kept because your fingers already know it
+$env.PATH   an environment variable, explicitly
+$args       a script's arguments
+```
+
+## Statements and control flow
+
+```text
+let name = pipeline
+fn name(param: Type = default) -> Type { … }
+if expr { … } else if expr { … } else { … }
+for name in expr { … }
+while expr { … }
+match expr { pattern => { … }, … }
+try { … } catch name { … }
+return expr
+break
+continue
+use module
+# comment to end of line
+```
+
+Working examples:
+
+```text
+local://~ > if 2 > 1 { echo a } else { echo b }
+a
+local://~ > for x in [1, 2] { echo $x }
+1
+2
+local://~ > match 2 { 1 => { echo one }, 2 => { echo two } }
+two
+local://~ > try { get file /nope } catch err { echo "handled" }
+handled
+```
+
+`catch` binds the error as an ordinary value; `$err` renders as `code: message`. Digging into
+its fields is unreliable in v0.2.0 — treat the binding as "the error happened, here it is",
+and branch on the code by reading the message for now.
+
+### Four sharp edges in v0.2.0
+
+**A pipeline's values cannot be captured.** Neither `let x = <pipeline>` nor `$( … )` nor
+`( … )` around a pipeline gives you its output — you get the exit status, and the pipeline
+prints as it goes. Parenthesised *expressions* are fine (`echo (1 + 2)` prints `3`).
+
+
+**Arithmetic needs parentheses in statement position.** A statement is a *pipeline*, so
+`let i = $i + 1` binds `$i` and throws the rest away — it does not add. Wrap it:
+
+```text
+let i = ($i + 1)      # correct
+let i = $i + 1        # binds $i, silently ignores `+ 1`
+```
+
+This makes hand-written `while` counters an excellent way to hang your terminal. Ctrl-C works.
+
+**Functions declare but do not call.** See [Coming from Bash](Coming-from-Bash).
+
+**`now()` is not callable.** The specification's lovely `where modified < now() - 7d` does not
+run in this build — `now()` is the only built-in function the spec names and function calls are
+not wired up. Filter on absolute timestamps or use `find`-style options instead.
+
+## How a name resolves
+
+A head word resolves in exactly this order, first match wins:
+
+1. a language keyword or control form
+2. a user function (declared, not yet callable)
+3. an alias (not implemented in v0.2.0)
+4. a native command from the registry, including plugin contributions
+5. the first executable hit on `PATH`
+6. `resolve.command_not_found`, with edit-distance suggestions
+
+You can force a step with a namespace:
+
+```text
+ono:get process      # native only
+exec:ls              # PATH only
+fn:helper            # user functions only
+echo:emit            # a loaded KUANG/11 package
+```
+
+A forced namespace that does not resolve fails; it is never quietly retried elsewhere. A head
+containing `/` is a path and never a namespace, so `./build.sh` and `/usr/bin/env` behave.
+
+One extra rule keeps ordinary Unix work working: a native transform whose declared input is a
+stream of *objects* only binds where objects actually reach it. So `printf 'b\na\n' | sort` is
+the program `/usr/bin/sort`, and `get process | sort memory` is the transform. `ono:sort` forces
+the transform either way.
+
+`explain <command>` prints which step matched and what was skipped — the resolution order is
+reported by the code, not merely documented next to it.
+
+---
+
+Next: [Values and Types](Values-and-Types), then [Pipelines](Pipelines).

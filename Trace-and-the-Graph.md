@@ -1,0 +1,132 @@
+# Trace and the Graph
+
+`trace` is the command that looks most like science fiction and is the least willing to make
+anything up. Every edge came from a real observation, and the ones that were inferred rather
+than observed say so.
+
+| Command | Status |
+|---|---|
+| `trace process` | works |
+| `trace service` | works |
+| `trace socket` | works |
+| `trace connection` | works |
+| `trace file`, `trace user`, `trace mount`, `trace interface`, `trace route`, `trace host`, `trace link` | declared |
+
+## Using it
+
+```text
+local://~ > trace process 1
+process/1 systemd
++-- child -> process/401 systemd-journal
++-- child -> process/1177 avahi-daemon
+|   +-- child -> process/1250 avahi-daemon
+|   +-- parent -> process/1 systemd (already shown)
+
+local://~ > trace process 1 --depth 1
+local://~ > get process | where name == "sshd" | trace process
+local://~ > trace service ssh.service
+local://~ > get socket 22 | trace socket
+```
+
+`--depth <int>` limits the hops and genuinely works. `--relations <list>` is meant to restrict
+the edge kinds. Cycles are marked `(already shown)` instead of looping forever.
+
+`trace process 1 | view tree` gives you the same graph with arrow keys, and the node you leave
+on becomes `@`.
+
+## What is actually in a graph
+
+```text
+trace process 1 | to json --pretty
+```
+
+| Key | What it holds |
+|---|---|
+| `root` | the node the trace started from |
+| `nodes` | every node, with its identity, schema and a summary of the object |
+| `edges` | `from`, `to`, `relation`, `direction`, `confidence`, `provider`, `metadata` |
+| `ono.graph.truncation` | why the graph stopped growing |
+| `ono.graph.failures` | what could not be read, with the error |
+
+The relations you will actually meet in v0.2.0:
+
+| Relation | Provider | Confidence |
+|---|---|---|
+| `child` / `parent` | `linux.process-tree` | exact |
+| `connects` | `linux.process-sockets` | exact |
+| `listens` | `linux.process-sockets` | exact |
+| `owns` | `linux.service-processes` | exact |
+
+## Exact versus inferred
+
+Every edge carries a `confidence`. `exact` means the provider observed the relationship at
+query time — a process's open sockets came from `/proc/<pid>/fd` and the socket inode table,
+not from a heuristic. `inferred` would mean something like "these two services probably talk,
+based on traffic", and the renderer is required not to draw it as though it were certain.
+
+Everything in this build is `exact`, because everything in this build comes from the kernel.
+That is a deliberately small set of relationships, honestly labelled, rather than a large one
+that occasionally lies.
+
+## Truncation and failure are values, not silence
+
+```text
+"ono.graph.truncation": {
+  "depth_limit": 3,
+  "node_limit": 256,
+  "unexpanded": 1130,
+  "message": "truncated at depth limit 3 and node limit 256: 1130 object(s) not expanded"
+}
+```
+
+The graph tells you it stopped and how much it did not look at. Likewise, what it could not
+read:
+
+```text
+"ono.graph.failures": [
+  {"error": {"code": "io.permission_denied", "message": "/proc/1/fd: Permission denied"}}
+]
+```
+
+Run `trace process 1` as an ordinary user and you get the process tree but not the socket
+edges, because `/proc/1/fd` is not yours to read. The graph does not quietly shrink and pretend
+it is complete — it hands you the holes. Run it as root and the sockets appear.
+
+## What it replaces
+
+```text
+lsof -p 1                     →  trace process 1
+pstree -p                     →  trace process 1
+ss -ltnp + guesswork          →  get socket 22 | trace socket
+systemctl status + ps         →  trace service nginx
+```
+
+The difference is that the output is a graph value. You can serialise it, render it as a tree,
+walk it in `view tree`, or hand it to something else — none of which is true of `pstree`
+output.
+
+## Recipes
+
+```text
+# what does this process have open
+trace process 4419
+
+# one hop only, for something with a thousand children
+trace process 1 --depth 1
+
+# who owns port 22
+get socket 22 | trace socket
+
+# what does this unit actually run
+trace service nginx
+
+# walk it instead of reading it
+trace process 1 | view tree
+
+# hand the graph to something else
+trace service nginx | to json > nginx-graph.json
+```
+
+---
+
+Next: [Remote Links](Remote-Links).
