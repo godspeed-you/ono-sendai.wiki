@@ -16,9 +16,11 @@ deliberately and everything is predictable; expect a table to be an API and you 
 `NO_COLOR` is honoured whenever it is set, whatever its value — the convention says so, and a
 capable terminal does not get to overrule someone who asked for plain output.
 
-The identity line (`Ono-Sendai/0.3.0  local  linux/x86_64`) is printed only when stdin and
-stdout are both terminals. It never appears for `-c`, for a script, or when output is
-redirected, which is what makes redirected output deterministic.
+The identity line (`Ono-Sendai/0.4.0  local  linux/x86_64`) is printed only when stdin and
+stdout are both terminals, and so is the spatial horizon that follows it. Neither appears for
+`-c`, for a script, or when output is redirected, which is what makes redirected output
+deterministic. The same rule governs `map`: text into a pipe, the full-screen view only at a
+real terminal — see [The Map](The-Map).
 
 ## The default table
 
@@ -60,8 +62,8 @@ even that — the same query at 30 columns — the renderer switches to stacked 
 ```text
 pid    1
 name   systemd
-cpu    null
-memory 17.27 MiB
+cpu    3.1003336389123417
+memory 11.60 MiB
 user   ono.user/1 {uid: 0}
 ```
 
@@ -99,7 +101,7 @@ format hex          a hex dump, for bytes
 local://~ > get process | take 1 | format list
 pid    1
 name   systemd
-cpu    null
+cpu    3.1003336389123417
 
 local://~ > get process | take 1 | format raw
 ono.process/1 {pid: 1, started: 2026-08-20T14:55:06.25Z}

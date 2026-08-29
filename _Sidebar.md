@@ -19,6 +19,10 @@
 - [Services](Services)
 - [Storage](Storage)
 
+### The machine as a place
+- [Spatial Navigation](Spatial-Navigation)
+- [The Map](The-Map)
+
 ### Living in the shell
 - [Running Unix Programs](Running-Unix-Programs)
 - [Context and Navigation](Context-and-Navigation)

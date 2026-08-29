@@ -4,6 +4,12 @@
 anything up. Every edge came from a real observation, and the ones that were inferred rather
 than observed say so.
 
+**`trace` versus `follow` and `map`.** They read the same relationships and answer different
+questions. `trace` produces a *graph value* rooted at one object, for a pipeline to consume.
+`follow` *moves you* along one edge. `map` draws the bounded neighbourhood of wherever you are
+standing. If you want a document, `trace`; if you want to go there, `follow`; if you want to see
+the shape of it, `map`. See [Spatial Navigation](Spatial-Navigation) and [The Map](The-Map).
+
 | Command | Status | Options |
 |---|---|---|
 | `trace process` | works | `--depth`, `--relations` |
@@ -174,4 +180,5 @@ trace mount /home
 
 ---
 
-Next: [Remote Links](Remote-Links).
+Next: [Remote Links](Remote-Links), or [The Map](The-Map) for the same relationships drawn
+around where you are standing.

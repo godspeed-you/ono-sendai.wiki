@@ -177,6 +177,37 @@ get device --kind block | where size != null | select path size
 trace mount /
 ```
 
+## Storage as a place
+
+```text
+local://~ > enter storage; look
+STORAGE / PC12-Ubuntu   local/storage
+
+ exits
+   filesystems    45
+   mounts         64
+   devices        25
+   directories    unknown — available on request
+```
+
+Entering a *directory* moves the place and the working directory together, and the place says
+what it is mounted from:
+
+```text
+local://~ > enter /etc
+local/directory//etc:///etc > look
+/etc / PC12-Ubuntu   local/directory//etc
+
+ boundary
+   local path     /
+   filesystem     ext4
+   source         /dev/sda2
+   remote         no
+```
+
+Entering a process or a socket moves neither, and `PWD` never carries a non-directory place. See
+[Spatial Navigation](Spatial-Navigation).
+
 ---
 
 Next: [Running Unix Programs](Running-Unix-Programs).

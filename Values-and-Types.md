@@ -44,7 +44,7 @@ A record is a map with a stable schema and a semantic type name. `get process` p
 | `executable` | `path?` | null when the link is unreadable |
 | `user` / `group` | `ref<ono.user/1>` / `ref<ono.group/1>` | keeps the numeric id when the name will not resolve |
 | `state` | `enum` | `running sleeping disk-sleep stopped tracing-stop zombie dead idle unknown` |
-| `cpu` | `float` (percent) | **null until a second sample exists** |
+| `cpu` | `float` (percent) | the share over `cpu_window` — the process's lifetime for `get process` |
 | `memory` / `virtual_mem` | `bytesize?` | RSS and VSZ |
 | `threads` | `int?` | |
 | `started` | `timestamp?` | part of the identity |

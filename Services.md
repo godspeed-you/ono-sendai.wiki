@@ -219,6 +219,24 @@ get log --service nginx --level error | tail 20
 get service | group state
 ```
 
+## A service as a place
+
+```text
+local://~ > jump service/ssh.service
+ssh.service / PC12-Ubuntu   local/service/ssh.service
+
+ exits
+   processes      1
+   dependencies   5
+   cgroup         unsupported — no provider answers for the `cgroup` of a Service
+   listeners      unsupported — no provider answers for the `listeners` of a Service
+   dependents     0
+```
+
+`dependencies 5` and `dependents 0` are the unit's real graph — `follow dependencies` walks it.
+`enter service ssh.service` does the same movement *and* pushes the context frame that narrows
+subsequent commands; see [Context and Navigation](Context-and-Navigation) for the difference.
+
 ---
 
 Next: [Storage](Storage).

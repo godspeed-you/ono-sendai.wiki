@@ -18,7 +18,7 @@ acts, and a bulk deletion over the configured threshold refuses until you confir
 | `set file` / `set dir` | works | `--mode`, `--owner`, `--group`, `--recursive` |
 | `trace file` | works | which processes hold the file open |
 | `tail file` | works | `--lines`, `--follow` (on by default) |
-| `watch file` | works | polled snapshots and changes; `--recursive` |
+| `watch file` | works | inotify subscription, snapshots and changes; `--recursive` |
 | `open file` | works | the associated handler, or `--with` |
 | `enter file` | works | the file as the active object |
 
@@ -251,12 +251,19 @@ three
 ```
 
 An unbounded `tail file` into a pipe is refused with the fix in the message (E0801), like every
-live stream. The follow polls the file every 100 ms rather than using inotify — the project's
-board lists the switch.
+live stream. Since v0.4 the follow is **inotify-driven**: the kernel says when the file moved,
+and a one-second sweep is the fallback for a filesystem inotify cannot watch — and the bound on
+how long a log rotation can go unnoticed on a silent one. A file replaced under the tail is
+picked up at its new inode; a file that shrinks is read again from its start.
 
 `watch file <path>` (with `--recursive` for a tree) emits `ono.file-event/1` values whose
-`source` is `poll`, honest about how they were obtained; `watch file . | take 1 | to json`
-shows the first snapshot. `trace file` shows which processes hold a file open, from
+`source` is now `subscription` rather than `poll`, and the field is still there so you always
+know which you got:
+
+```text
+local://~ > watch file /tmp/app.log | take 1 | select source | to json
+[{"source":"subscription"}]
+``` `trace file` shows which processes hold a file open, from
 `/proc/<pid>/fd`:
 
 ```text

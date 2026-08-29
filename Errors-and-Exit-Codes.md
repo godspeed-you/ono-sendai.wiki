@@ -37,10 +37,11 @@ The distinction exists so the line editor can tell "still typing" from "wrong".
 | E0103 | `resolve.ambiguous` | two contributed commands claim one name; qualify it |
 
 E0101 also names a namespace nothing answers to (`echo:emit` before `load plugin`), and E0102
-is the answer of a family whose target is known but whose object is not — `enter container
-nonesuch` says `no container answers to `name nonesuch``. Nothing in the registry answers
-"declared but not implemented" any more; every command runs, and the codes below are what it
-runs into.
+is the answer of a family whose target is known but whose object is not — `remove container
+nonesuch` says `no container answers to `name nonesuch``. Since v0.4 `enter` is the exception:
+every `enter` is a navigation, so a failed one answers `spatial.not_found` instead (E1001,
+below). Nothing in the registry answers "declared but not implemented"; every command runs, and
+the codes here are what it runs into.
 
 ### Type
 
@@ -106,7 +107,59 @@ A signalled process did not choose its status, so treat it differently from a no
 
 E0603 is a refusal, not a warning. Do not override it because it is inconvenient: a changed key
 is indistinguishable from an interception. Verify out of band, then record the new one on
-purpose.
+purpose — `set host-key <host> --fingerprint sha256:…`, which is a deliberate command precisely
+so that re-trusting is an act rather than a keystroke.
+
+Since v0.4 an **unpinned** host is refused too, before any of this: `Ono-Sendai-E0702
+safety.policy_denied`, because trusting a machine you have never seen is a policy decision, not
+a transport failure. `add host-key` is how you make it. See [Remote Links](Remote-Links).
+
+### Spatial *(new in v0.4)*
+
+Navigation has its own family, because "it is gone" and "there is no such thing" are different
+answers and a shell that gave you one for both would be lying about one of them.
+
+| Code | Selector | Meaning |
+|---|---|---|
+| E1001 | `spatial.not_found` | no place, object or alias answers to this selector |
+| E1002 | `spatial.ambiguous_selector` | more than one does, and none of them is the obvious one |
+| E1003 | `spatial.not_enterable` | the object exists, but it is not a place you can stand in |
+| E1004 | `spatial.no_relation` | no relation of that name leaves this place |
+| E1005 | `spatial.no_parent` | `up` from a place with no canonical parent — the root |
+| E1006 | `spatial.history_empty` | `back` with nothing in the trail |
+| E1007 | `spatial.destination_gone` | the place is a tombstone: it existed, you were there, it ended |
+| E1008 | `spatial.permission_denied` | you may not see the objects or relations behind this place |
+| E1009 | `spatial.unsupported` | no provider answers for it — or `spatial.enabled` is false |
+| E1010 | `spatial.stale` | the index's answer is older than this operation accepts |
+| E1011 | `spatial.remote_unavailable` | the remote host this place belongs to cannot be reached |
+| E1012 | `spatial.scope_violation` | the movement would cross a boundary this session may not cross |
+| E1013 | `spatial.map_too_large` | the map exceeds its node budget and cannot be drawn honestly |
+| E1014 | `spatial.identity_conflict` | two observations claim to be one object and their identities disagree |
+
+The three you will actually meet:
+
+```text
+local://~ > follow compute
+ono: Ono-Sendai-E1004 spatial.no_relation `compute` is a canonical child, not a relationship edge
+  `enter COMPUTE` moves into it; `follow` traverses relationships only (spec v0.4 §6.4, §11.1)
+
+local://~ > enter process/4000000
+ono: Ono-Sendai-E1001 spatial.not_found no place is called `process/4000000`
+  `find place <text>` searches the spatial index (spec v0.4 §6.8)
+
+local/process/sleep://~ > follow children
+ono: Ono-Sendai-E1007 spatial.destination_gone destination no longer exists: `sleep` ended 0s ago
+  a tombstone keeps the place and its trail record; it does not accept actions that need the
+  object to be there (spec v0.4 §10.3, §40)
+```
+
+**E1002 never opens a picker in a script.** Ambiguity is deterministic and fails, with the
+candidates listed in the error's metadata. That is what makes a spatial pipeline in a cron job
+behave the way it did at your terminal.
+
+**One change from v0.3:** a failed `enter` is `spatial.not_found` whichever grammar you used,
+including `enter user nobody` (ADR-0191). `resolve.target_not_found` keeps every other job it
+had. If you have a script catching E0102 around an `enter`, catch E1001 instead.
 
 ### Safety
 
@@ -204,9 +257,12 @@ local://~ > echo $status
 ```
 
 The rows are still there for a script that wants the detail — `where status == failed` works,
-and `select error | to json` gives the structured error with its `code`, `name`, `message` and
-`help`. One gap: `select error.code` does not reach *into* the error — it projects the whole
-error value under the key `code`. Select `error` and read the fields from the JSON.
+and dotted paths now reach *into* the error, which they did not in v0.3:
+
+```text
+local://~ > stop process 4000000 | select error.code | to json
+[{"code":"Ono-Sendai-E0301"}]
+```
 
 ## Handling errors as values
 
@@ -220,9 +276,16 @@ try {
 
 `catch` binds the error; `echo $err` renders it as `io.permission_denied: /etc/shadow:
 Permission denied (os error 13)`, and `$err | to json` gives the whole value — `code`, `name`,
-`kind`, `message`, `help`, `target`. Reaching into its fields with `$err.code` does not work:
-a field read on an error value yields the error. The error is also reported on stderr even
-when caught.
+`kind`, `message`, `help`, `target`. Reaching into its fields works too, which is what makes
+branching on a configuration practical:
+
+```text
+local://~ > try { read file /etc/shadow } catch err { echo $err.code }
+Ono-Sendai-E0302
+local://~ > try { look } catch e { $e.name }     # `spatial.unsupported` if the layer is off
+```
+
+The error is also reported on stderr even when caught.
 
 ## Partial failure is never collapsed
 

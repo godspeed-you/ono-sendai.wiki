@@ -205,16 +205,32 @@ curl -s https://example.com/api | from json | where status == "open"
 | `type ls` | `explain ls` |
 | `man`-ish | `help get process` |
 | `type ls` | `resolve command ls` |
+| `look` (util-linux) | `exec:look` — the bare name is Ono's |
+| wondering what is on port 8080 | `find place --where local.port == 8080` |
+| `ss -ltnp` then `lsof` then `ps` to trace one connection | `follow socket :8080`, `follow parent` |
 
 Every command in that table runs in this build. `cat`, `cp` and `rm` still work too; they are
 just text.
 
+## The three name collisions
+
+Ono takes exactly three names that mean something else in a Unix session, and it is deliberate
+about all three (ADR-0124):
+
+| Name | In Ono | The Unix program |
+|---|---|---|
+| `look` | describe where you are | still there, as `exec:look` |
+| `find` | **unchanged** — findutils | the spatial search is `find place`, beside `find file` |
+| `enter` | move into a place or push a context frame | no collision |
+
+`look` is the one to know, because `look(1)` is a real util-linux program and a script that
+expects a word list will get a place description instead.
+
 ## Things to keep in bash for now
 
-- Your prompt customisation and `.bashrc` logic. Ono's config file is a different language, and
-  no prompt style or theme reads a setting yet. [Configuration](Configuration)
-- Loops with a hand-rolled counter: a `let` inside a `while` block does not rebind the outer
-  variable in this build, so the loop never ends. `for x in [...]` is fine.
+- Your `.bashrc` logic. Ono's config file is a different language. You *can* pick a theme
+  (`theme.name`) and turn the branch segment off (`prompt.vcs`), but the shape of the prompt is
+  not yours to write yet. [Configuration](Configuration)
 - Scripts you cannot afford to port. `#!/bin/bash` keeps working, and `ono` runs them like any
   other program.
 
@@ -227,6 +243,8 @@ just text.
 - `trace process <pid>` the next time you want to know what a process has open.
 - `let hot = get process | where memory > 1GiB` and then `$hot | …` — a variable that holds
   processes, not the text of a table.
+- `look` on a machine you have just logged into, and `find place --where local.port == 8080`
+  when you know a port and nothing else. [Spatial Navigation](Spatial-Navigation)
 
 ---
 

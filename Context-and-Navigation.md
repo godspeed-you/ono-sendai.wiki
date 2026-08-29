@@ -1,15 +1,44 @@
 # Context and Navigation
 
-The prompt is a location URI, and it is not decoration. `local://~ >` says *where commands run*
-and *where you are standing*, and every frame that changes either of those shows up there.
+The prompt is a location URI, and it is not decoration. It says *where commands run*, *where you
+are standing* and *what your working directory is* — and since v0.4 those are three different
+facts, shown separately.
 
 ```text
-local://~ >                        home, local machine
-local:///etc >                     inside /etc
-local://service/nginx >            inside a service
-local://process/1 >                inside a process
-prod-db://~ >                      on another host
+local://~ >                                         home, local machine
+local:///etc >                                      cwd is /etc
+local/directory//etc:///etc >                       …and the place is that directory too
+local/service/nginx://service/nginx >               inside a service context frame
+local/compute/processes://~/work >                  standing in a spatial place, cwd unmoved
+local/compute/processes://~/work git:implementation >   …in a git checkout
+prod-db://~ >                                       on another host
 ```
+
+The **link and place** are the first segment, the **working directory** the second, and the
+source-control branch — new in v0.4, `prompt.vcs` — comes last. At the root the place adds
+nothing to the link and the prompt is exactly what v0.3 printed.
+
+Two different things move you, and this page is about the second:
+
+- **[Spatial Navigation](Spatial-Navigation)** — `look`, `enter`, `follow`, `jump` — moves your
+  *place* in the machine's geography.
+- **The context stack** — `enter <target> <identity>`, `leave` — narrows *commands*.
+
+Since v0.4 both spellings of `enter` also move the current place, so they are one action reached
+by two grammars (ADR-0142). What the context stack adds on top is the selector, the execution
+location and the environment overlay.
+
+```text
+local://~ > enter process 1; trail --compact
+local > compute > processes > systemd
+local://~ > enter user root; trail --compact
+local > identity > users > root
+```
+
+One exception, and it is a defect rather than a rule: **`enter dir <path>` moves the working
+directory but not the place** — `enter dir /etc; trail --compact` still answers `local > SYSTEM`,
+where the spatial `enter /etc` moves both. `enter file` moves the place as expected. See
+[What Is Not Built Yet](What-Is-Not-Built-Yet).
 
 ## The context stack
 
@@ -44,7 +73,7 @@ command does.
 
 ```text
 local://~ > enter service ssh.service
-local://service/ssh.service > get process | select pid name
+local/service/ssh.service://service/ssh.service > get process | select pid name
 PID    NAME
 18118  sshd
 ```
@@ -52,8 +81,17 @@ PID    NAME
 Inside the frame, `get process` asks for that service's processes. It is *exactly*
 `get process --service ssh.service`, and `get context` shows the selector in its own column.
 Nothing a context does could fail to be written out longhand, which is the mechanical definition
-of "not magic". (`explain get process` inside the frame still prints the plain `get process`
-rather than the narrowed spelling — an open item on the project's board.)
+of "not magic" — and since v0.4 `explain` prints the longhand for you, on its own line:
+
+```text
+local/process/systemd://~ > explain get process
+PIPELINE
+1. get process
+   command      ono.process.get
+   narrowed     get process 1
+   provider     linux.procfs
+   capability   process.list
+```
 
 What a frame fills in, in order: the command's own target (`get process` inside
 `enter process 1` is `get process 1`); a parameter named after the frame's target
@@ -71,8 +109,8 @@ depending on state you cannot see, is the failure mode `sudo` taught everyone to
 
 ```text
 local://~ > enter mount /
-local://mount// > get process | count
-ono: Ono-Sendai-E0102 `get process` has no meaning inside the context `mount /`
+local/mount//://mount// > get process | count
+ono: Ono-Sendai-E0102 resolve.target_not_found `get process` has no meaning inside the context `mount /`
   the stream<ono.process/1> of `get process` carries no `mount` field to narrow by. `leave` the context, or write the query explicitly (spec §14.5)
 ```
 
@@ -83,36 +121,44 @@ ono: Ono-Sendai-E0102 `get process` has no meaning inside the context `mount /`
 
 ```text
 local://~ > enter process 1
-local://process/1 > get context
+local/process/systemd://process/1 > get context
 DEPTH  KIND    TARGET   IDENTITY  SELECTOR
 0      local   null     null      null
 1      object  process  1         --process 1
-local://process/1 > inspect process | select pid | to json
+local/process/systemd://process/1 > inspect process | select pid | to json
 [{"pid":1}]
-local://process/1 > leave
+local/process/systemd://process/1 > leave
 
 local://~ > enter user root
-local://user/root > get process | count
+local/user/root://user/root > get process | count
 VALUE
 154
 
 local://~ > enter interface lo
-local://interface/lo > get route | count
+local/interface/lo://interface/lo > get route | count
 VALUE
 4
 
 local://~ > enter file /etc/hostname
-local://file//etc/hostname > read file --encoding utf-8
+local/file//etc/hostname://file//etc/hostname > read file --encoding utf-8
 PC12-Ubuntu
 ```
 
-Entering something that does not exist is a structured refusal, not an empty frame:
+Note the two halves of `local/process/systemd://process/1`: the *place* names the object as the
+spatial layer knows it (`systemd`), and the *frame* names the selector you typed (`process/1`).
+They are the same object described by two systems, which is why both are shown.
+
+Entering something that does not exist is a structured refusal, not an empty frame — and since
+v0.4 it is the **spatial** refusal, whichever grammar you used (ADR-0191):
 
 ```text
 local://~ > enter container nonesuch
-ono: Ono-Sendai-E0102 no container answers to `name nonesuch`
-  `get container` shows what exists
+ono: Ono-Sendai-E1001 spatial.not_found no container answers to `name nonesuch`
+  `get container` shows what exists, and `find place <text>` what this shell can enter (spec v0.4 §6.8, §40)
 ```
+
+If you have a v0.3 script catching `resolve.target_not_found` around an `enter`, catch
+`spatial.not_found` instead. `resolve.target_not_found` keeps every other job it had.
 
 `leave` at the bottom of the stack is a no-op with a note, not an error:
 

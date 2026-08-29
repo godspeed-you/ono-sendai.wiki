@@ -3,9 +3,10 @@
 Ono's config file is an Ono script. Not TOML, not YAML — the same language you type at the
 prompt, which means `explain` works inside it and there is exactly one syntax to learn.
 
-Settings are real now: they are typed, layered, and every value can tell you which file and
-line set it. The catalogue is small — five keys — and only two of them are read by a component
-yet. Read to the end so you know which two.
+Settings are typed, layered, and every value can tell you which file and line set it. The
+catalogue is **26 keys** in v0.4.0, up from five: the spatial interface brought nineteen of its
+own, and themes and the prompt's source-control segment brought two more. Three of the
+original five are still recorded rather than read; the table at the end says which.
 
 ## Where it lives
 
@@ -26,7 +27,8 @@ Layers, later overriding earlier:
 | `--config <path>` | same as `ONO_CONFIG`, for one invocation |
 | `--no-config` | skip layers 2–4 entirely — your escape hatch |
 | `ONO_PLUGIN_PATH` | where KUANG/11 packages live |
-| `XDG_STATE_HOME` | where history goes (`…/ono/history.jsonl`) |
+| `ONO_KUANG_SYSTEM_TRUST` | the machine-wide publisher trust store (default `/etc/ono/kuang/trust.yaml`) |
+| `XDG_STATE_HOME` | where history, pins and the KUANG/11 audit trail go |
 | `NO_COLOR` | plain output, whatever its value |
 
 ## What you can write in it
@@ -35,6 +37,8 @@ Layers, later overriding earlier:
 # ~/.config/ono/config.ono
 
 set config render.table.max_rows = 50
+set config theme.name = neon
+set config spatial.landmarks.high_cpu = 90
 set env EDITOR = hx
 
 let marker = "hello from the config"
@@ -98,19 +102,24 @@ the only tool that could fix it.
 file layers, which file and line:
 
 ```text
-local://~ > get config
-KEY                                VALUE      LAYER    SOURCE
-prompt.path                        smart      default  null
-render.table.max_rows              50         user     /home/you/.config/ono/config.ono
-history.result_cache               64.00 MiB  default  null
-safety.confirm.remote_destructive  true       default  null
-safety.confirm.bulk_threshold      100        default  null
+local://~ > get config prompt.
+KEY          VALUE  LAYER    SOURCE
+prompt.path  smart  default  null
+prompt.vcs   true   default  null
 ```
 
 `get config render.` narrows to a prefix, `get config --overridden` shows every layer's value
 for each key (effective last), and `get config --problems` returns the diagnostics from loading
 the layers as values. Through `to json` each row also carries `type`, `default_value` and a
-`description` that says whether anything reads the setting yet.
+`description` that says whether anything reads the setting yet:
+
+```text
+local://~ > get config theme.name | to json
+[{"key":"theme.name","value":"ono","type":"string","layer":"default","source":null,"line":null,
+  "default_value":"ono","description":"Which theme paints the semantic tokens of spec §44: a theme
+  this build ships (`ono`, `neon`), or the name of a `themes/<name>.toml` beside the
+  configuration (spec §30, ADR-0332)."}]
+```
 
 Settings are typed. `set config` alone is quiet, like `set env`; pipe it to see the result:
 
@@ -138,31 +147,83 @@ VALUE  LAYER
 3      environment
 ```
 
-### Which settings are actually read
+### Shell and rendering
 
 | Key | Type | Default | Read by |
 |---|---|---|---|
 | `render.table.max_rows` | int | 1000 | every rendered table; `0` shows every row, otherwise a visible `... N more` line |
+| `theme.name` | string | `ono` | the semantic tokens of spec §44 — `ono` and `neon` ship with the build, or the name of a `themes/<name>.toml` beside your config |
+| `prompt.vcs` | bool | true | the prompt's `git:<branch>` segment, read from the checkout's own files |
 | `safety.confirm.bulk_threshold` | int | 100 | mutations: more targets than this and the command refuses with E0701 until you write `--confirm` |
 | `prompt.path` | string | `smart` | recorded; no prompt style reads it yet |
 | `history.result_cache` | bytesize | 64 MiB | recorded; retention is counted in results today |
 | `safety.confirm.remote_destructive` | bool | true | recorded; confirmation is not interactive yet |
 
-The last three are accepted so that a config file written from the specification is not
-refused; their `description` in `get config | to json` says so in as many words. Themes and
-prompt shape have no key yet.
+Those last three are accepted so that a config file written from the specification is not
+refused; their `description` says so in as many words.
+
+### The spatial interface
+
+Nineteen keys, all read. The behaviour behind them is [Spatial Navigation](Spatial-Navigation)
+and [The Map](The-Map).
+
+| Key | Type | Default | What it decides |
+|---|---|---|---|
+| `spatial.enabled` | bool | true | whether the spatial layer is active at all. False makes every spatial verb refuse **by name** (`spatial.unsupported`) rather than vanish — see below |
+| `spatial.startup_horizon` | bool | true | whether an interactive session opens with the compact `look` |
+| `spatial.follow_cwd` | string | `storage-only` | how `cd` and the current place stay related: `storage-only`, `always`, `never` |
+| `spatial.remote_search` | string | `explicit` | whether discovery reaches across links. `explicit` means never until asked, and `jump` opens no connection because a name resembles a known place |
+| `spatial.trail.persist` | bool | false | whether the navigation trail survives a restart. Off for privacy and stale identity; **pins persist regardless** |
+| `spatial.tombstone.lifetime` | duration | `1m` | how long a place that went away stays reachable as a tombstone |
+| `spatial.look.change_window` | duration | `5m` | how far back `look --changes` and the change landmarks reach |
+| `spatial.map.mode` | string | `auto` | how `map` renders: `auto`, `text`, `fullscreen` |
+| `spatial.map.node_budget` | int | 100 | how many nodes a map may draw before it clusters, and above which it refuses with `spatial.map_too_large` |
+| `spatial.map.live` | bool | false | whether a map subscribes to change by default |
+| `spatial.map.keys` | string | *(empty)* | full-screen key bindings, `<action>=<key>` separated by commas — `close=q, enter=Enter`. Empty leaves the default table in force |
+| `spatial.live.interval` | duration | `500ms` | how often a live view re-reads a source that does not announce its own changes |
+| `spatial.reduced_motion` | bool | false | suppresses animation in live views. What is shown is unchanged; only the movement between frames is |
+| `spatial.landmarks.enabled` | bool | true | whether the landmark engine runs |
+| `spatial.landmarks.high_cpu` | int | 80 | CPU percent at or above which an object is a `high_cpu` landmark |
+| `spatial.landmarks.high_memory` | int | 25 | share of the host or cgroup memory budget, in percent, for `high_memory` |
+| `spatial.landmarks.restart_loop` | int | 3 | restarts within the change window that make a `restarting` landmark |
+| `spatial.landmarks.connection_spike` | int | 100 | new connections within the change window that make a `connection_spike` |
+| `spatial.landmarks.storage_pressure` | int | 90 | used share of a filesystem, in percent, for `storage_pressure` |
+
+`spatial.enabled` is the one key read from the session's live settings on every command rather
+than snapshotted at startup, so it takes effect on the very next statement:
+
+```text
+local://~ > set config spatial.enabled = false; look
+ono: Ono-Sendai-E1009 spatial.unsupported `look` is a spatial command and `spatial.enabled` is false
+  set `spatial.enabled = true` to navigate again (spec v0.4 §47)
+```
+
+That is deliberate, and it is worth understanding why. `look` shadows util-linux `look(1)`. If
+switching the layer off *removed* the command, a session would silently change what `look`
+means and start feeding scripts a word list. A refusal is also something a script can branch on
+— `try { look } catch e { $e.name }` reads `spatial.unsupported` — where a missing command is
+indistinguishable from a misconfigured shell.
 
 ## What you can control right now
 
 | Want | How |
 |---|---|
-| shorter tables | `set config render.table.max_rows = 50` in the config file, or `ONO_RENDER_TABLE_MAX_ROWS=50` |
+| shorter tables | `set config render.table.max_rows = 50`, or `ONO_RENDER_TABLE_MAX_ROWS=50` |
+| a different palette | `set config theme.name = neon`, or drop a `themes/mine.toml` beside your config and name it |
+| no git branch in the prompt | `set config prompt.vcs = false` |
+| a quiet start, with no horizon | `set config spatial.startup_horizon = false` |
+| no spatial layer at all | `set config spatial.enabled = false` |
+| `cd` to move the place everywhere | `set config spatial.follow_cwd = always` |
+| a bigger map | `set config spatial.map.node_budget = 500` |
+| a trail that survives a restart | `set config spatial.trail.persist = true` |
+| fewer landmarks | raise `spatial.landmarks.high_cpu`, or `spatial.landmarks.enabled = false` |
+| no animation in live views | `set config spatial.reduced_motion = true` |
 | a lower (or higher) bulk-confirmation threshold | `set config safety.confirm.bulk_threshold = 10` |
 | no colour | `NO_COLOR=1` in your environment |
 | a different config file | `ONO_CONFIG=/path/to/file.ono` |
 | no config at all | `ono --no-config` |
 | where plugins are found | `ONO_PLUGIN_PATH=/path/to/plugins` |
-| where history goes | `XDG_STATE_HOME=/path` |
+| where history and pins go | `XDG_STATE_HOME=/path` |
 | an environment variable everywhere | `set env NAME = value` in the config file |
 | a function or alias everywhere | `fn name() { … }` / `alias name = …` in the config file |
 
@@ -175,12 +236,17 @@ prompt shape have no key yet.
 4. build the context         cwd, environment, link = local
 5. open history lazily       not read until the first recall
 6. print the identity line   only when stdin and stdout are both terminals
-7. prompt
+7. draw the horizon          one `look`, only at a terminal, only if `spatial.startup_horizon`
+8. prompt
 ```
 
 Providers are constructed on first use. The command registry is a static table built at compile
-time. Completion metadata comes from the registry already in memory. That is the whole reason
-`ono -c true` returns before you notice.
+time. Completion is answered from the providers without ever blocking the prompt. That is the
+whole reason `ono -c true` returns before you notice.
+
+Step 7 is the one addition v0.4 made to startup, and it costs exactly one `look` — bounded by
+`look`'s own budget, not by a second one. It never runs in a script, because nothing spatial is
+printed where there is no terminal.
 
 ---
 

@@ -68,7 +68,9 @@ dev.example.echo  0.1.0    installed  local     0    null
 Those are `ono.plugin/1` records — `get plugin | where state == "loaded" | count` is an
 ordinary pipeline, and `to json` shows the rest: `enabled`, `integrity` (a sha256 of the
 package), `isolation`, `source`, `installed_at`, `loaded_at`, `restart_count`, `last_error`.
-`memory` is `null` today: the supervisor does not yet report an instance's memory or cpu.
+`MEMORY` is `null` for a package that is installed but not loaded — there is no instance to
+measure. Load it and the figure is real, because the host measures what it limits; see
+*Isolation is enforced, not declared* below.
 
 A directory whose manifest does not validate is reported, never silently skipped — an installed
 package that cannot load is a fact about your machine:
@@ -86,28 +88,60 @@ claim `ono.*`, and the check happens before a single byte of the package runs.
 
 ## Verify, inspect, find — without running anything
 
-```text
-local://~ > verify plugin dev.example.echo
-PACKAGE           INTEGRITY  SIGNATURE  TRUST    COMPATIBILITY  RUNTIME
-dev.example.echo  unknown    absent     unknown  compatible     trusted-native
-```
-
-`to json` adds `manifest: valid`, `blocking_failures: []` and the warnings spelled out
-(`signature: absent`, `integrity: unknown, no hash was recorded`). An unsigned local package
-is exactly that — unsigned, trust unknown — and `verify` says so rather than inventing a
-green tick. An incompatible one fails with its K11 code:
+`verify plugin` answers **four separate questions** — integrity, signature, publisher trust and
+compatibility — and can refuse on either of the first two:
 
 ```text
-local://~ > verify plugin dev.example.old
+local://~ > verify plugin dev.example.plain
 PACKAGE          INTEGRITY  SIGNATURE  TRUST    COMPATIBILITY  RUNTIME
-dev.example.old  unknown    absent     unknown  incompatible   trusted-native
-ono: Ono-Sendai-K11002 the package requires kuang-host `>=99`, this host is `11.1`
+dev.example.plain  unknown  absent     unknown  compatible     trusted-native
 ```
+
+An unsigned local development package installs and loads, **visibly untrusted** —
+`{"signature":"absent","trust":"unknown"}`, and `get plugin` reports `trust: local`. That is a
+supported state, not a broken one; the shell says so rather than inventing a green tick.
+
+### Signatures are real since v0.4
+
+A package carries an Ed25519 signature over **every file it is made of**. The author's side is
+`kuang-sign`, the tool the SDK ships:
+
+```bash
+key=$(kuang-sign keygen --out signing.key | tail -1)
+kuang-sign sign ./dev.example.signed --key signing.key   # writes signature.yaml
+kuang-sign verify ./dev.example.signed
+```
+
+The install plan names the signature and its publisher *before anything is written*. Once
+installed, the four answers separate cleanly:
+
+```text
+local://~ > verify plugin dev.example.signed | select integrity signature trust transparency | to json
+[{"integrity":"valid","signature":"valid","trust":"unknown","transparency":"unknown"}]
+```
+
+`trust: unknown` because a valid signature is not the same fact as a trusted publisher. Enrol
+the key and it changes — `~/.config/ono/kuang/trust.yaml` for you, `/etc/ono/kuang/trust.yaml`
+for the machine:
+
+```text
+[{"signature":"valid","trust":"user-trusted","publisher":"dev.example"}]   # you enrolled it
+[{"trust":"system-trusted"}]                                              # the machine did
+```
+
+Three refusals, each with its own code:
+
+| What happened | Answer |
+|---|---|
+| the publisher's key is marked `revoked` | the signature still verifies; `load` refuses with **K11005** |
+| a file changed after installing | `{"integrity":"invalid","signature":"invalid"}`; `load` refuses with **K11004** |
+| a package signed and then edited | never installed at all — nothing is written |
 
 `inspect plugin <id> | to json` is the whole picture: the manifest, the contributions
-(`commands`, `schemas`, `targets`), `capability_requests` with their state, the verification
-result, quotas and counters. `find plugin echo` searches the configured sources — today the
-plugin path itself — and reports `installed: true/false` per hit.
+(`commands`, `schemas`, `targets`, `relations`), `capability_requests` with their state, the
+verification result, the runtime's real figures, quotas and counters. `find plugin echo`
+searches the configured sources — today the plugin path itself — and reports
+`installed: true/false` per hit.
 
 ## Installing needs a confirmed plan
 
@@ -181,6 +215,20 @@ the discovery tools read. `help echo:emit` answers E0101 and `get command` does 
 `dev.example.echo.command.emit` even while the package is loaded. `inspect plugin <id>` is where
 the contributions are listed today.
 
+Since v0.4 a contribution is a **registry entry before it ever runs**: `get command` and `help`
+list it, with the package as its origin, so you can tell a contributed command from a core one
+without loading anything.
+
+```text
+local://~ > get command | where id == "dev.example.echo.command.emit" | select id origin | to json
+[{"id":"dev.example.echo.command.emit","origin":"plugin(dev.example.echo, 0.1.0)"}]
+local://~ > get command | where id == "ono.process.get" | select origin | to json
+[{"origin":"core"}]
+```
+
+A package that declares a contribution which would shadow one core already provides is told so
+by name, rather than silently winning or silently losing.
+
 ## The lifecycle, and why it has four words
 
 ```text
@@ -191,6 +239,44 @@ Plus `degraded` (loaded, some optional capability denied) and `quarantined` (ins
 barred by trust or policy). Presence and execution are deliberately different states: startup
 loads **no** package eagerly, queries no network-backed configuration, and that is checked by
 the project's acceptance suite rather than merely intended.
+
+## Isolation is enforced, not declared
+
+A `native-process` instance is confined **between fork and exec**, so a package cannot escape
+what it agreed to:
+
+| Declared | Enforced as |
+|---|---|
+| `memory_max: 64MiB` | `RLIMIT_DATA` at the negotiated ceiling |
+| `cpu_budget: background` | a nice level — `"cpu_class":"background","nice":10` |
+| — | bounded descriptors and file size, no core dumps |
+| — | its own session, and `NO_NEW_PRIVS` |
+| — | a private working directory: `…/kuang/dev.example.echo/work` |
+| — | an environment built from nothing but `PATH`, `HOME`, `LC_ALL` and `TZ` |
+
+That last row is the one to appreciate: **the shell's environment is not a side channel into a
+package.** `echo:environment` answers `["HOME","LC_ALL","PATH","TZ"]` and nothing else, whatever
+you had exported.
+
+Because the host measures what it limits, the health figures are figures rather than nulls —
+`memory_current`, `memory_limit` and `cpu_time` are read from the kernel:
+
+```text
+local://~ > inspect plugin dev.example.echo | select memory_limit | to json
+[{"memory_limit":67108864}]
+```
+
+And reaching a ceiling ends **the instance**, not the shell:
+
+```text
+local://~ > echo:hog --mib 512 | count
+ono: Ono-Sendai-K11203 runtime.memory_limit …
+local://~ > get plugin | select state | to json
+[{"state":"enabled"}]
+```
+
+Filesystem and network access are `broker` — the package asks, the broker decides. It never
+reaches them directly.
 
 ## Capabilities are the security boundary
 
@@ -243,8 +329,41 @@ ono: Ono-Sendai-K11301 `clock.read` is not granted: no grant covers it; deny by 
   `get capability --plugin <id>` shows what the package holds
 ```
 
-Every grant today has `duration: session`. The `always` grants and leases the specification
-keeps on disk, and `--scope`/`--duration` on `grant capability`, are not built yet.
+Since v0.4, `--scope` and `--duration` are real, and an `always` grant **survives the
+session**. It is written to a policy store — `~/.config/ono/kuang/policy.yaml` — and the audit
+trail to `~/.local/state/ono/kuang/audit.jsonl`:
+
+```text
+local://~ > grant capability filesystem.read --plugin dev.example.echo --scope {paths: ["/var/log/**"]} --duration always
+policy store written
+local://~ > get capability --plugin dev.example.echo | select capability scope decision | to json
+[{"capability":"filesystem.read","scope":{"paths":["/var/log/**"]},"decision":"allow"}]
+```
+
+A new session reads it back as `{"decision":"allow","source":"user-policy"}`. A scope key the
+capability does not support is `E0202`; a malformed one is `E0201`. **A scope that cannot be
+enforced is never offered** — which is what keeps the vocabulary from becoming decoration.
+
+## Packages can extend the geography
+
+A package may contribute **relationship edges** to the spatial model — and only under its
+capability. The rules the acceptance suite pins:
+
+- A package loaded **without** `relation.write` contributes none of its edges to the map, and
+  says which capability it lacks rather than failing silently. Contributions are filtered by
+  capability *before* the merge, not after.
+- A package that contributed nothing **removes** nothing: the map is still the same map.
+- Once granted, the edge appears and **names the contributing package as its provider**. You can
+  always tell a kernel-asserted edge from one a plugin claimed.
+- The edge carries a confidence and never claims to have been observed exactly.
+- **Both ends must be places the host can already resolve.** A package asserts an edge; it never
+  creates a place, and it cannot create untraceable truth.
+
+The v0.3 external command adapters compose with this the same way: the loopback interface seen
+natively and through `ip link` is **one place**, keeping both sources on the record.
+`ps … | enter process` reconciles to the canonical identity of the same process, and entering
+the raw bytes of `raw ip link` is `spatial.not_enterable` rather than a parsed table — raw
+command output never becomes a place.
 
 ## Assistants and models
 
@@ -283,11 +402,17 @@ you a clean slate.
 
 ## What is still shallow
 
-Contributed commands are not registered with `help`/`get command`; `always` grants and leases
-on disk, `--scope`/`--duration`; `capability_grants` inside `inspect plugin` is always empty;
-instance `memory`/`cpu` figures are `null`; signing and a real trust store (every local package
-verifies as `signature: absent, trust: unknown`); the wasm-component tier; on-disk plugin state
-migrations. The project's own board carries all of it. See
+- **The wasm-component tier does not exist.** `RuntimeKind::WasmComponent` is in the manifest
+  vocabulary and is never spawned; `native-process` is the only tier that runs.
+- **Ten of the sixteen host API domains of §31.12 are absent** — objects, schemas, commands,
+  relations as host calls, views, context, history, network, process, secrets and models — and
+  streams, filesystem, state and clock are partial.
+- **`ono-model-broker` is designed and not written.** `get assistant`, `get model` and
+  `get finding` answer empty because there is nothing configured to answer, which is honest, but
+  there is no inference path yet.
+- On-disk plugin **state migrations** and a binary frame encoding are not built.
+
+The project's own board carries all of it. See
 [What Is Not Built Yet](What-Is-Not-Built-Yet).
 
 ---

@@ -1,24 +1,28 @@
 # Under the Hood
 
 For the people who want to read along with the project rather than just use it. Everything
-below lives in the [repository](https://github.com/godspeed-you/ono-sendai). This wiki
-documents the `implementation` branch after the run of 2026-08-27; `main` still carries the
-v0.2.0 release. The workspace version on `implementation` is 0.3.0, so a build from it answers
-`ono --version` with `ono 0.3.0`; the `v0.3.0` tag is set by the user on `main` when the
-branch is promoted.
+below lives in the [repository](https://github.com/godspeed-you/ono-sendai). This wiki documents
+**v0.4.0**, tagged on `main` on 2026-08-29; a build from it answers `ono --version` with
+`ono 0.4.0`.
 
 ## The documents that matter
 
 | Path | What it is |
 |---|---|
-| `docs/ono_sendai_shell_spec_v0.2.md` | the base specification — 5 800 lines, immutable, checksummed |
-| `docs/ono_sendai_shell_spec_v0.3_external_command_adapters.md` | an enhancement layered on it, for a later tranche |
-| `docs/spec/` | the machine-readable contracts: commands, schemas, verbs, targets, errors, capabilities, grammar |
+| `docs/ono_sendai_shell_spec_v0.2.md` | the base specification — 5 805 lines, immutable, checksummed |
+| `docs/ono_sendai_shell_spec_v0.3_external_command_adapters.md` | the External Command Adaptation Layer — 2 182 lines, an enhancement layered on the base |
+| `docs/ono_sendai_shell_spec_v0.4_spatial_systems_interface.md` | the Spatial Systems Interface — 3 835 lines, layered on both |
+| `docs/spec/` | the machine-readable contracts: commands, schemas, verbs, targets, errors, capabilities, grammar, spatial relations |
 | `docs/reference/` | generated from `docs/spec/` — every command, verb, target, schema, error, capability |
-| `docs/decisions/` | 109 architecture decision records, ADR-0001 … ADR-0120 |
+| `docs/decisions/` | 256 architecture decision records, ADR-0001 … ADR-0402 |
+| `docs/releases/` | the written release notes, one file per version |
 | `docs/ACCEPTANCE.md` | what "finished" means, in boxes a script can check |
 | `docs/STATE.md` | the work board, including the post-release backlog |
 | `AGENTS.md` | the contract the development agents work under |
+
+Three specifications, layered: v0.2 is the base, v0.3 adds the external command adapters, v0.4
+adds the spatial interface. Where two overlap, the later one wins — which is how a failed
+`enter` came to answer `spatial.not_found` (ADR-0191).
 
 The specification is **immutable and checksummed**. Where it turned out to be ambiguous or
 wrong, the document stays exactly as written and the deviation is recorded in an ADR — so the
@@ -124,22 +128,29 @@ scripts/package-check.sh   # install and run them in fresh Debian and Fedora con
 
 The middle one is the interesting one: it builds a clean Debian image, installs `ono` as an
 unprivileged user's login shell, cuts the network, and asks the binary to prove each advertised
-capability against a process table nobody tuned for the test — 67 cases, from "a person can do
-ordinary work in ono instead of bash" through hostile filenames, live watches, a remote link
-against a real child agent, a KUANG/11 package installed, granted, audited and removed, and the
-adapters of the v0.3 enhancement. All 67 pass, and `scripts/release-check.sh` is green on the
-branch.
+capability against a process table nobody tuned for the test — **107 cases**, from "a person can
+do ordinary work in ono instead of bash" through hostile filenames, live watches, a remote link
+against a real child agent, host-key pinning against a second `ono` on the loopback, a KUANG/11
+package signed, installed, granted, isolated, audited and removed, the adapters of the v0.3
+enhancement and the spatial interface of v0.4 — including the two discovery scenarios whose
+house rule is that no case may type the name of the object it discovers.
+
+**106 of the 107 pass.** The one that does not is `152-pathological-sockets`, and v0.4.0 ships
+it red on purpose rather than relaxing the budget — see
+[What Is Not Built Yet](What-Is-Not-Built-Yet).
+
+Since v0.4 the gate also runs the five fuzz targets of spec §35.6 — parser, serializers, remote
+protocol, plugin protocol, system decoders — with a corpus and a bounded run, and a generated
+provider conformance suite held against `docs/spec/providers/*.yaml` (`cargo xtask conformance`,
+which refuses to emit a hole rather than generating one).
 
 `scripts/gate.sh` refuses to run on `main` unless you set `ONO_ALLOW_MAIN=1`, because
 implementation belongs on the `implementation` branch.
 
 ## Branches and tags
 
-- `main` — the released product (`v0.2.0`), the specification, the harness. Releases are
-  tagged from here; `v0.3.0` will be, when the user promotes `implementation`.
-- `implementation` — where work happens; promoted to `main` deliberately, by a human. This
-  wiki documents it as of 2026-08-27, after every declared command was built; whether and when
-  that becomes a release is the user's call.
+- `main` — the released product. `v0.4.0` is tagged here, 240 commits after `v0.3.0`.
+- `implementation` — where work happens; promoted to `main` deliberately, by a human.
 - `phase-a` … `phase-j` — one annotated tag per completed phase, so the tree after each phase
   stays findable.
 
@@ -148,8 +159,8 @@ git tag -n99 phase-c            # what Phase C delivered, and what proves it
 git switch --detach phase-c     # the tree exactly as that phase left it
 ```
 
-If you build from `main` you get the v0.2.0 release, which is smaller than this wiki
-documents — 56 of the 170 commands. Build from `implementation` for what these pages show.
+`main` is now what this wiki documents. `implementation` may be ahead of it; if you want
+exactly v0.4.0, build the tag.
 
 ## How it was built
 

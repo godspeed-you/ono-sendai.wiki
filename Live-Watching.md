@@ -107,13 +107,23 @@ watch process --every 2s | where kind == "changed" | where process.cpu > 10 | ta
 
 ## Polling is admitted, not hidden
 
-Every event in this build says `source: poll`, for every target. The runtime snapshots at the
-configured interval and diffs — the default is **2 seconds**, and `--every` overrides it where
-the command declares it (`process`, `socket`, `service`, `host`). `watch file` polls too, rather
-than using inotify, and `watch interface`/`watch route` poll rather than listening on the
-rtnetlink multicast groups; the board lists both. When a provider grows a real subscription
-(netlink, D-Bus, inotify, the engine's event stream), the same command switches transport and
-the field says `subscription`; nothing a consumer parses changes shape.
+Every event says which it was, and since v0.4 the answer is no longer always `poll` — the
+kernel tells the shell where the kernel can:
+
+| Target | `source` | How |
+|---|---|---|
+| `watch file` | `subscription` | inotify |
+| `watch interface`, `watch route` | `subscription` | the rtnetlink multicast groups |
+| `watch process`, `socket`, `service`, `container`, `mount`, `user`, `host` | `poll` | snapshot and diff |
+
+Where it polls, the runtime snapshots at the configured interval and diffs — the default is
+**2 seconds**, and `--every` overrides it where the command declares it (`process`, `socket`,
+`service`, `host`). The same command switches transport when a provider grows a real
+subscription, and the field says so; nothing a consumer parses changes shape.
+
+The spatial views obey the same rule: `map --live` subscribes where it can and re-reads every
+`spatial.live.interval` (500 ms) where it cannot, and says which in the map's `freshness`
+field. See [The Map](The-Map).
 
 That field exists because a cost you cannot see is a cost nobody budgets for. Watching every
 process on a loaded machine at two-second intervals is genuinely cheap; at 50 ms it would not

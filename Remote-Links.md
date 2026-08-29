@@ -1,18 +1,23 @@
 # Remote Links
 
-A link makes another machine a *place*. `get process` on the far side is the same command, the
+A link makes another machine reachable. `get process` on the far side is the same command, the
 same schema and the same code path it was locally — the values just arrive stamped with which
 machine observed them.
+
+Since v0.4 a linked host is also a **place** in the literal sense: it has a root of its own,
+`jump` crosses to it, and `map links` draws the federation. See
+[Spatial Navigation](Spatial-Navigation).
 
 | Command | Status |
 |---|---|
 | `link host`, `get link`, `enter link`, `leave` | works |
 | `get host`, `add/set/remove host`, `test host`, `connect host`, `trace host`, `watch host` | works |
 | `detach link`, `add/set/rename/remove link`, `watch link`, `trace link` | works |
-| `--agentless` | recorded and visible; the agent still answers (see below) |
+| `get/add/set/remove host-key` | works — *new in v0.4* |
+| `--agentless` | works — *new in v0.4*; a reduced provider set that really reads a machine with no `ono` on it |
 
-Every command of the family runs on the `implementation` branch documented here. What is still
-shallow is listed honestly at the end of the page.
+Every command of the family runs. What is still shallow is listed honestly at the end of the
+page.
 
 ## Making one
 
@@ -98,7 +103,7 @@ local://~ > test host loop
 HOST  PORT  PROTOCOL  REACHABLE  DURATION  ERROR
 loop  null  ono       true            9us  null
 local://~ > test host loop | select agent protocol_version | to json
-[{"agent":"ono/0.3.0","protocol_version":1}]
+[{"agent":"ono/0.4.0","protocol_version":1}]
 ```
 
 A host that cannot be reached is a structured refusal, after ssh has said its piece:
@@ -222,39 +227,144 @@ The handshake carries each capability with its risk and elevation, not just its 
 a remote mutation must never look like a read. A risk level a build does not recognise decodes
 as *destructive*: an unintelligible claim is over-stated, never under-stated.
 
+## Agentless: a machine with no `ono` on it
+
+`--agentless` is a real fallback since v0.4, not a flag that records an intention. The far side
+is read with **standard commands**, decoded through the v0.3 adapter layer:
+
+```text
+local://~ > link host tb --transport local --agentless
+linked tb (local, agentless): process filesystem
+```
+
+Two targets, and that line is the whole promise. The reduced set is *structural*, not a
+sentence in a message — a target the agent would answer is refused **by name**, never emptied:
+
+```text
+local://~ > enter link tb
+tb://~ > get env
+ono: Ono-Sendai-E0401 provider.unavailable `env` cannot be answered here — remote.agentless:
+  this link is agentless (spec §21.3): it reads the far side with standard commands, and `env`
+  needs the Ono agent of spec §21.4
+```
+
+`get link` names the mode and what the mode can answer, and `explain` says so before anything
+runs:
+
+```text
+local://~ > get link | select mode targets | to json
+[{"mode":"agentless","targets":["process","filesystem"]}]
+
+tb://~ > explain get process
+   link         tb (remote)
+   mode         agentless — a reduced provider set over standard commands (spec §21.3)
+   answers      process filesystem
+```
+
+The records it does return are real, and they say exactly which command on which host produced
+them:
+
+```text
+tb://~ > get filesystem | take 1 | inspect | select provenance | to json
+[{"provenance":{
+  "provider":"adapter:org.ono.compat.coreutils.df",
+  "source":"df --block-size=1 --output=source,fstype,size,used,avail,target",
+  "link":"tb",
+  "adapter":"org.ono.compat.coreutils.df",
+  "decoder":"lines",
+  "exactness":{"available":"normalized","size":"normalized","used":"normalized"}}}]
+```
+
+`test host` names the far side for what it is — `agentless (Linux x86_64)`, protocol version
+`null`, providers `["remote.agentless"]` — rather than claiming an agent it does not have.
+
+## Host keys: trust is an act
+
+A transport that can certify its peer now does. An agent prints the fingerprint a person pins
+it by:
+
+```bash
+ono --agent --print-host-key
+sha256:71fe4cb7551157c9b90579c726cabdeb582688fece001f4842af50a44aeb969e
+ono --agent --listen 127.0.0.1:7734 --host-key ~/.config/ono/host_key.pem
+```
+
+An unpinned host is refused, and **nothing is recorded** as a side effect of the attempt:
+
+```text
+local://~ > try { link host 127.0.0.1:7734 --transport tcp } catch e { $e | select code name | to json }
+[{"code":"Ono-Sendai-E0702","name":"safety.policy_denied"}]
+local://~ > get host-key | to json
+[]
+```
+
+Pin it deliberately, having checked the fingerprint by some other means, and the link is made
+over the authenticated transport:
+
+```text
+local://~ > add host-key 127.0.0.1 --fingerprint sha256:71fe4cb7… | select status changed | to json
+[{"status":"success","changed":true}]
+local://~ > link host 127.0.0.1:7734 --transport tcp; get link | select transport mode state | to json
+[{"transport":"tcp","mode":"agent","state":"connected"}]
+```
+
+A *different machine* answering for the same host is refused with `Ono-Sendai-E0603
+remote.host_key_changed`. Re-trusting after a key really changed is `set host-key <host>
+--fingerprint sha256:…` — a separate, deliberate command, because a changed key is
+indistinguishable from an interception. `remove host-key` forgets one.
+
+Pins live in `~/.config/ono/hosts.json`; this host's own key defaults to
+`~/.config/ono/host_key.pem`.
+
+## Other hosts are places
+
+```text
+local://~ > link host testbox --transport local
+linked testbox (local): job link host host-key process signal file dir user group env …
+local://~ > jump testbox
+ono: crossed the link `testbox`; this place is remote, on host testbox
+testbox / testbox   testbox
+
+ exits
+   COMPUTE        4
+   NETWORK        7
+   …
+```
+
+The linked host's root is distinct from the local one, the crossing is announced in plain text,
+and the trail records it. A hostname that is **not** a link is refused rather than resolved —
+`jump` opens no connection because a name resembles a known place. That is
+`spatial.remote_search = explicit`, and it is the default.
+
+`map links` draws this host beside the ones you hold links to; see [The Map](The-Map).
+
 ## Security, stated plainly
 
 - Over `ssh`, the authentication and host verification are OpenSSH's, using your `known_hosts`.
   Ono does not re-implement that stack and does not double-pin the key — the transport
   truthfully reports that *it* verified nothing, and the protocol-level policy is
   "unauthenticated by name" rather than a silent default.
-- Ono's own pinned-key trust store exists for transports that certify a peer key. When one
-  arrives, a changed key is `remote.host_key_changed` (E0603) and it is a refusal, not a
-  warning. A changed host key is indistinguishable from an interception; verify out of band and
-  record the new one deliberately.
+- Over the `tcp` transport, Ono certifies the peer itself: an unknown key is refused (E0702), a
+  changed one is E0603, and both are refusals rather than warnings.
+- Navigation never escalates privilege, and crossing a link is never implicit. Discovery does
+  not reach across a link unless you ask.
 - Closing a link closes stdin and reaps the child rather than killing it, so the agent gets to
   exit cleanly instead of racing a signal.
 
 ## What is still shallow
 
-- **Agentless mode is recorded, not served.** `link host loop --transport local --agentless`
-  gives a link whose `mode` is `agentless` — and the link line says exactly what happens:
-
-  ```text
-  linked loop (local, agentless requested — served by the agent until the fallback exists): …
-  ```
-
-  There is no reduced provider set over plain ssh yet, so a host without `ono` installed still
-  fails the handshake. The flag is honest about itself everywhere the link is shown.
 - **`watch host` polls; it does not probe.** The events are snapshots of what the shell
   already knows about the host.
 - **`trace link` shows the offered providers**, not the multiplexed streams the contract
   promises.
-- The piped forms work and answer one row per link (ADR-0118): `get link | remove link`,
-  `… | detach link`, `… | set link --transport local`, `… | rename link preprod`. Commands
-  that take nothing from the pipe — `connect host`, `link host`, `test host`, `add link` —
-  refuse a piped record before anything runs: `E0201 `connect host` takes nothing from the
-  pipe: name the host — `connect host <name>``.
+- **Agentless answers two targets** — `process` and `filesystem`. That is the honest current
+  extent of the reduced set, and everything else is refused by name rather than emptied, which
+  is the property that matters. It is not the whole of what standard commands could serve.
+- The piped forms answer one row per link: `get link | remove link`, `… | detach link`,
+  `… | set link --transport local`, `… | rename link preprod`. Commands that take nothing from
+  the pipe — `connect host`, `link host`, `test host`, `add link` — refuse a piped record
+  before anything runs: `E0201 `connect host` takes nothing from the pipe: name the host —
+  `connect host <name>``.
 
 ## Recipes
 
@@ -277,6 +387,21 @@ get link | where state == "defined"
 
 # is the box up, and what does its agent offer
 test host prod-db | select reachable agent providers
+
+# pin a host before you ever link it
+add host-key prod-db --fingerprint sha256:71fe4cb7…
+link host prod-db --transport tcp
+
+# walk another machine as a place
+link host prod-db
+jump prod-db
+look
+near --type listener
+
+# read a box that has no ono on it
+link host oldbox --agentless
+enter link oldbox
+get filesystem | select target size used
 
 # compare two machines
 link host a

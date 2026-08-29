@@ -1,11 +1,12 @@
 # Recipes
 
-Things that work today, each one run against the `implementation` branch after the 2026-08-27
-run (`ono --version` says 0.3.0 there). Steal freely.
+Things that work today, each one run against v0.4.0. Steal freely.
 
 ## Triage a machine you just logged into
 
 ```text
+look
+near --changed 5m
 get process | group state
 get service | group state
 get service | where state == "failed" | select name description
@@ -32,8 +33,8 @@ get process | where memory > 1GiB | select pid name memory {user: user.name}
 
 ## CPU
 
-`get process` reports `cpu` as `null` — one procfs read cannot compute a rate. Two samples live
-inside `watch`:
+`get process` reports `cpu` as the share over the process's lifetime, with `cpu_window` naming
+that window. For a rate over the last few seconds, two samples live inside `watch`:
 
 ```text
 watch process --every 2s | where kind == "changed" | where process.cpu > 10 | take 10

@@ -13,7 +13,7 @@ output was parsed in the making of this page.
 | `watch socket` | works | live socket lifecycle |
 | `trace socket` | works | socket → process → service |
 | `trace connection` | works | |
-| `watch interface`, `watch route` | works | polled snapshots and changes |
+| `watch interface`, `watch route` | works | rtnetlink subscription, snapshots and changes |
 | `trace interface`, `trace route` | works | routes, neighbours, bound sockets; via |
 | `enter interface`, `enter socket` | works | object contexts |
 | `resolve dns` | works | the system resolver (`--server` is refused) |
@@ -184,8 +184,11 @@ watch route | take 1 | select kind source | to json
 ```
 
 Events carry `kind`, `at`, the object (`socket`, `interface`, `route`) and the changed fields,
-exactly like process events; every one says `source: poll`. `watch interface` and `watch route`
-take no `--every` — the interval is the runtime's default. See [Live Watching](Live-Watching).
+exactly like process events, and every one says how it was obtained. Since v0.4 `watch
+interface` and `watch route` say `source: subscription` — they listen on the rtnetlink multicast
+groups — while `watch socket` still says `poll`. Neither of the netlink pair takes `--every`;
+there is no interval to set when the kernel is doing the telling. See
+[Live Watching](Live-Watching).
 
 ## Tracing
 
@@ -261,6 +264,32 @@ test port db.internal 5432 --timeout 2s
 # what does this name resolve to
 resolve dns example.com --type A
 ```
+
+## The network as a place
+
+`enter network` stands you in the domain, and its exits are counted — including the ones nothing
+on this build can answer for, which stay visible rather than disappearing:
+
+```text
+local://~ > enter network; look
+NETWORK / PC12-Ubuntu   local/network
+
+ exits
+   interfaces     13
+   addresses      unsupported — no provider answers for addresses
+   routes         63
+   neighbors      81
+   listeners      98
+   connections    785
+   namespaces     unsupported — no provider answers for namespaces
+
+ landmarks
+   0.0.0.0:22     public listener — listening on 0.0.0.0:22
+```
+
+`find place --where local.port == 8080` finds a listener without your knowing what serves it,
+and `follow` walks from there to the process, the service and the files it holds open. See
+[Spatial Navigation](Spatial-Navigation).
 
 ---
 

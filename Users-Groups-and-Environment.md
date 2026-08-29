@@ -200,6 +200,21 @@ get env PATH | to text --field value
 get session | select id user seat type state
 ```
 
+## Identity as a place
+
+```text
+local://~ > enter identity; look
+IDENTITY / PC12-Ubuntu   local/identity
+
+ exits
+   users          52
+   groups         83
+   sessions       2
+```
+
+`enter user root` both pushes a context frame and moves you to `local/identity/users/root`; from
+there `near` lists what the account reaches. See [Spatial Navigation](Spatial-Navigation).
+
 ---
 
 Next: [Network](Network).

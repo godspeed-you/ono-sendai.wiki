@@ -50,16 +50,20 @@ At a terminal the tree still renders as a table of the roots' columns — a tree
 `--tree` is on the project's board, not in this build. `trace process` is the tree view that
 draws branches today.
 
-### The CPU column is null, and that is the honest answer
+### The CPU column names the window it is a share over
 
 ```text
-local://~ > get process | where cpu != null | count
-VALUE
-0
+local://~ > get process | take 1 | select name cpu cpu_window | to json
+[{"name":"systemd","cpu":3.1010720034379844,"cpu_window":"191833340000000ns"}]
 ```
 
-A CPU share is a rate. One procfs read cannot produce one, so the provider says `null` instead
-of inventing a zero. Two samples exist inside `watch`, so that is where CPU numbers come from:
+A CPU share is a rate, and one procfs read cannot produce an *instantaneous* one. Rather than
+inventing a number or answering `null` (which is what v0.3 did), the provider gives you the
+share over the process's whole lifetime and says, in `cpu_window`, exactly how long that is.
+
+The consequence to keep in mind: a process that is hammering the machine right now but has been
+idle since Tuesday scores low. For a rate over the last few seconds, two samples exist inside
+`watch`:
 
 ```text
 local://~ > watch process --every 2s | where kind == "changed" | where process.cpu > 10 | take 5
@@ -91,8 +95,8 @@ pid        1
 name       systemd
 parent     null
 user       ono.user/1 {uid: 0}
-cpu        null
-memory     17.27 MiB
+cpu        3.1005985968547414
+memory     11.60 MiB
 started    2026-08-27 15:37:16 +02:00
 service    null
 cgroup     /init.scope
@@ -147,8 +151,9 @@ get process 1 | stop process | select error | to json      # the structured refu
 
 **A `failed` row makes the exit status 1.** `ono -c 'stop process 4000000'` answers one failed
 row (`io.not_found`, "the process is gone") and exits 1; a script can rely on the status and
-still read the rows. One rough edge: `select error.code` on such a row projects the whole error
-value under `code` rather than the code string — select `error` whole and read it from there.
+still read the rows. Since v0.4 a dotted path reaches into the error, so
+`select error.code | to json` gives you `[{"code":"Ono-Sendai-E0301"}]` rather than the whole
+error under that key.
 
 ## Priority
 
@@ -178,9 +183,11 @@ watch process --every 1s | to json  # a stream of event values
 ```
 
 Events carry `kind` (`snapshot`, `added`, `changed`, `removed`), `at`, the `process` itself, and
-for a change the list of fields that moved. Every event says `source: poll`, because in this
-build the runtime polls — and a cost you cannot see is a cost you cannot budget for. The default
-interval is 2 seconds.
+for a change the list of fields that moved. Every process event says `source: poll`, because
+there is no kernel notification for the process table to subscribe to — and a cost you cannot
+see is a cost you cannot budget for. The default interval is 2 seconds. (`watch file`,
+`watch interface` and `watch route` do say `subscription`; the field exists so you never have to
+guess which you got.)
 
 Rows update in place because identity is `(pid, started)`. A recycled pid is a *new* row, not
 the old one behaving oddly. Full details in [Live Watching](Live-Watching).
@@ -264,6 +271,31 @@ get process | where user.name == "postgres" | select pid name memory
 # stop a fleet of workers and see what refused
 get process | where name == "worker" | stop process | where status == failed
 ```
+
+## A process as a place
+
+```text
+local://~ > jump process/1
+systemd / PC12-Ubuntu   local/process/systemd
+
+ exits
+   children       43
+   cgroup         1
+   user           1
+   parent         0
+   namespaces     permission denied — /proc/1/ns/pid: Permission denied (os error 13)
+   sockets        permission denied — /proc/1/fd: Permission denied (os error 13)
+   endpoints      unsupported — no provider answers for the `endpoints` of a Process
+   container      0
+   files          permission denied — /proc/1/fd: Permission denied (os error 13)
+```
+
+Three separate facts on that screen: `parent 0`, `namespaces permission denied` and
+`endpoints unsupported` mean different things, and none of them is rendered as an empty list.
+
+Identity here is a **lifetime descriptor**, not a pid — so a process that exits leaves a
+tombstone, and the process that inherits its pid is a different place. `follow parent`,
+`follow children`, `follow socket :443`. See [Spatial Navigation](Spatial-Navigation).
 
 ---
 

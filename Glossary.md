@@ -2,15 +2,15 @@
 
 Words this project uses precisely, in the order you are likely to meet them.
 
-**Verb** — one of 55 curated action words (`get`, `watch`, `trace`, `stop`, `enter`, …). The
-registry is deliberately small so that learning one family teaches you the next. `help verbs`.
+**Verb** — one of 66 curated action words (`get`, `watch`, `trace`, `stop`, `enter`, `look`,
+`follow`, …). The registry is deliberately small so that learning one family teaches you the
+next. `help verbs`.
 
-**Target** — one of 60 nouns a verb acts on (`process`, `file`, `socket`, `service`, …).
-`help targets`.
+**Target** — one of 63 nouns a verb acts on (`process`, `file`, `socket`, `service`, `place`,
+`host-key`, …). `help targets`.
 
-**Command** — a verb plus a target (`get process`), or a bare transform (`where`). 170 are
-declared, and all 170 run on the `implementation` branch after the 2026-08-27 run
-(`get command | count`).
+**Command** — a verb plus a target (`get process`), or a bare transform (`where`). 188 are
+declared and all 188 run in v0.4.0 (`get command | count`).
 
 **Selector** — a positional argument that identifies what to act on: the `4419` in
 `get process 4419`.
@@ -73,8 +73,39 @@ selector, an execution location and an environment overlay — and nothing else.
 **Context stack** — the frames you are standing in. `get context` shows them; the prompt shows
 the ones that change where or what.
 
-**Location URI** — the prompt: `local://~`, `local:///etc`, `local://service/nginx`,
-`prod-db://~`. Where commands run, and where you are standing.
+**Location URI** — the prompt: `local://~`, `local:///etc`,
+`local/compute/processes://~/work git:main`, `prod-db://~`. The link and the current place, the
+working directory, and the source-control branch — three separate facts, shown separately.
+
+**Place** — somewhere you can stand in the machine's geography. A canonical space (`COMPUTE`),
+or an object a provider answers for (a process, a listener, a directory). `look` describes the
+one you are in. Not everything that exists is a place: `spatial.not_enterable` is the refusal.
+
+**Canonical hierarchy vs relationship graph** — "where does this belong" against "what is this
+connected to". `enter` and `up` walk the first; `follow` traverses the second. An object has one
+canonical parent and every relationship parent it actually has.
+
+**Spatial id** — a place's stable name. `ono:stable:…` for something that does not move,
+`ono:lifetime:…` for a process, which is why a pid can be reused without a place being confused
+for another one.
+
+**Tombstone** — a place you visited that has since gone. Visibly distinct from a place that
+never existed (`spatial.destination_gone`, not `spatial.not_found`), refuses traversal, keeps
+its trail record, and expires after `spatial.tombstone.lifetime`.
+
+**Landmark** — a computed reason a place stands out: `high cpu`, `recently changed`,
+`restarting`, `connection spike`, `storage pressure`, `privileged`, `user pinned`. Thresholds
+are settings, not opinions.
+
+**Trail** — the movements of this session, in the order you made them. `back` retraces it; `up`
+does not. Session state, not written to disk unless you ask.
+
+**Pin** — a landmark of your own. `pin --name edge-proxy`, then `jump @edge-proxy`. Persists
+across sessions, which the trail does not.
+
+**Permission state** — one of `available`, `empty`, `unknown`, `permission_denied`,
+`unsupported`, `stale`, carried by every neighbourhood group. They stay distinct: denied is
+never rendered as empty.
 
 **`@`, `@N`, `@-1`** — the row picked in a `view`, row N of the last shown result, and the
 previous result.
@@ -84,10 +115,14 @@ providers. `link host`, `enter link`.
 
 **Agent** — `ono --agent`, the far end of a link, speaking the link protocol over stdin/stdout.
 
-**Agentless mode** — a reduced provider set over plain ssh, for hosts without `ono`.
-`link host … --agentless` records `mode: agentless` on the link and says so in every place the
-link is shown, but this build still serves the link through the agent; the fallback provider
-set is not built.
+**Agentless mode** — a reduced provider set built from standard commands, for hosts without
+`ono`. `link host … --agentless` really reads the far side that way; a target the agent would
+answer is refused by name rather than emptied, and every record says which command on which host
+produced it.
+
+**Host key pin** — a fingerprint you recorded on purpose, in `~/.config/ono/hosts.json`. An
+unpinned host is refused (`E0702`), a changed key is refused (`E0603`), and re-trusting is its
+own command.
 
 **Event** — what `watch` emits: `kind` (`snapshot`/`added`/`changed`/`removed`), `at`, the
 object, the changed fields, and `source` (`poll` or `subscription`).
@@ -106,11 +141,12 @@ A declared command has a contract and appears in `help`; every declared command 
 behind it. The distinction that matters today is *deep vs shallow* — see
 [What Is Not Built Yet](What-Is-Not-Built-Yet).
 
-**Phase** — `A`–`J`, the project's implementation sequence, tagged in git. Shown in the
-CONTRACT block of `help`.
+**Phase** — `A`–`J`, the project's implementation sequence, tagged in git, plus `S` for the v0.4
+spatial tranche. Shown in the CONTRACT block of `help`.
 
-**Spec / ADR** — the immutable specification, and the hundred-odd architecture decision
-records (ADR-0001 … ADR-0117) that resolve everything it left open. See [Under the Hood](Under-the-Hood).
+**Spec / ADR** — three immutable, checksummed specifications (v0.2 base, v0.3 adapters, v0.4
+spatial), and the 256 architecture decision records (ADR-0001 … ADR-0402) that resolve everything
+they left open. Where two specs overlap, the later wins. See [Under the Hood](Under-the-Hood).
 
 **KUANG/11** — the extension runtime. Ono is the deck; KUANG/11 is the software you load into
 it.

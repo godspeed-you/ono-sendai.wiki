@@ -214,7 +214,7 @@ format table | format list | format tree | format raw | format hex
 local://~ > get process | take 1 | format list
 pid    1
 name   systemd
-cpu    null
+cpu    3.1003336389123417
 
 local://~ > get process | take 1 | format tree
 ono.process/1
@@ -322,13 +322,26 @@ matched by the schema's identity (a process is `pid` + `started`) unless `--iden
 it, and each row is an `ono.diff/1` record — `change` (`added`, `removed`, `changed`), `key`,
 `left` (the current value), `right` (the previous one). Unchanged objects produce no row.
 
-**A limitation of this build:** two snapshots taken separately from a provider compare as
-`changed` for every object, even when every field is equal — `get user root | diff (get user
-root)` reports one `changed` row, `let a = get user root; let b = get user root; $b | diff $a`
-does the same, and `get service | diff @-1` reports every unit. Only a value compared with
-itself (`$a | diff $a`) is quiet, and synthetic records diff correctly, as above. So `added`
-and `removed` rows over live data are trustworthy; a `changed` row is not until you read its
-`left` and `right`.
+**The residual limitation:** v0.3 reported *every* object as `changed` when two provider
+snapshots were compared. That is fixed — `get user | diff (get user)` and
+`get group | diff (get group)` are now `[]`. What is left is narrower and worth knowing: where
+several objects share a **degenerate identity**, `diff` matches them against each other and
+reports a spurious `changed` or `removed`.
+
+```text
+local://~ > get user | diff (get user) | count
+VALUE
+0
+local://~ > get filesystem | diff (get filesystem) | count
+VALUE
+2
+```
+
+Those two rows are the `none`-source filesystems, which have no uuid and no distinguishing
+source, so they collide; the same happens for two mounts sharing a target
+(`/proc/sys/fs/binfmt_misc` is mounted by both `systemd-1` and `binfmt_misc`). Where the schema's
+identity really identifies the object, `diff` is quiet. Where it does not, read `left` and
+`right` before believing a `changed` row.
 
 Note that `tail`, `join` and `diff` are also ordinary Unix programs, and the binding rule in
 [Pipelines](Pipelines) means `cat file | tail -5` still runs `/usr/bin/tail` perfectly well:

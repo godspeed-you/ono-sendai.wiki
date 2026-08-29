@@ -28,9 +28,11 @@ get process | where user.name == "root" | count
 
 ---
 
-**`where cpu > 20` matches nothing**
+**`where cpu > 20` matches nothing I expected**
 
-`cpu` is `null` in `get process` — a rate needs two samples. Use `watch`:
+`cpu` in `get process` is the share over the process's whole lifetime — `cpu_window` says how
+long that is — so a process that is busy *right now* but has been idle for a day scores low. For
+a rate over the last few seconds, use `watch`:
 
 ```text
 watch process --every 2s | where kind == "changed" | where process.cpu > 10
@@ -126,8 +128,8 @@ Yes: any `failed` row makes the exit status 1. The rows are still there for the 
 … | stop process | where status == failed | select target error | to json
 ```
 
-`select error.code` gives you the whole error under `code` rather than the code string; select
-`error` and read the JSON.
+`select error.code` reaches into the error and gives you the code string
+(`[{"code":"Ono-Sendai-E0301"}]`) — in v0.3 it projected the whole error under that key.
 
 ---
 
@@ -149,23 +151,28 @@ enter — are per-value on purpose, and the stream keeps going.
 
 **`link host` fails**
 
-`ssh -o BatchMode=yes -T -- <host> ono --agent` has to work. So: your key must already be
-accepted (no prompts, ever), and `ono` must be installed on the far side. To see links working
+Over `ssh`, `ssh -o BatchMode=yes -T -- <host> ono --agent` has to work: your key must already be
+accepted (no prompts, ever), and `ono` must be installed on the far side. If it is not, use
+`--agentless` — a reduced provider set built from standard commands. To see links working
 without any of that:
 
 ```text
 link host loop --transport local
 ```
 
+Over the `tcp` transport, `Ono-Sendai-E0702 safety.policy_denied` means the host is not pinned —
+that is deliberate. Get its fingerprint (`ono --agent --print-host-key` on the far side), check
+it by some other means, then `add host-key <host> --fingerprint sha256:…`. `E0603` means the key
+*changed*, which is a different and more serious thing. See [Remote Links](Remote-Links).
+
 ---
 
 **My config file printed `there is no setting …` at startup**
 
-`set config` only accepts the settings the catalogue declares — `get config` lists them (five
-today: `prompt.path`, `render.table.max_rows`, `history.result_cache`,
-`safety.confirm.remote_destructive`, `safety.confirm.bulk_threshold`). An unknown key is E0202
-at every startup and is ignored; `get config --problems` lists the same diagnostics. Remove
-the line. See [Configuration](Configuration) for which settings actually have an effect.
+`set config` only accepts the settings the catalogue declares — `get config` lists all 26, and
+`get config spatial.` narrows to a prefix. An unknown key is E0202 at every startup and is
+ignored; `get config --problems` lists the same diagnostics. Remove the line. See
+[Configuration](Configuration) for which settings actually have an effect.
 
 ---
 
@@ -176,12 +183,13 @@ same for `watch host` with no hosts. A real object arrives as the next `added` e
 
 ---
 
-**`diff` says everything changed when nothing did**
+**`diff` reports a change I cannot find**
 
-`get service | diff @-1` (or `get user root | diff (get user root)`) reports `changed` for
-every object even when the two snapshots are identical. Synthetic records and `let u = …;
-$u | diff $u` compare correctly; provider records do not yet. Read `left` and `right` in the
-JSON if you need to know what actually differs.
+v0.3 reported *every* object as `changed` when two provider snapshots were compared; v0.4 does
+not — `get user | diff (get user)` is `[]`. What is left is objects whose schema identity does
+not actually distinguish them: two `none`-source filesystems with no uuid, or two mounts sharing
+a target. They get matched against each other and reported `changed`. Read `left` and `right` in
+the JSON to see whether the difference is real.
 
 ---
 
@@ -206,6 +214,48 @@ After `where`, `select` or `sort` it should: `get process | where na<Tab>` compl
 from the schema flowing into the stage. Where it cannot — after an adapted external program
 such as `lsblk |` — the incoming schema is not known to completion; `type get process` shows
 the fields.
+
+---
+
+**`look` ran a Unix program, or `look` refuses**
+
+The bare name belongs to the spatial command; util-linux `look(1)` is `exec:look`. If `look`
+answers `Ono-Sendai-E1009 spatial.unsupported`, the spatial layer is switched off —
+`set config spatial.enabled = true`. It refuses rather than disappearing precisely so this is
+diagnosable instead of silently becoming a word-list lookup.
+
+---
+
+**`enter` or `jump` says `spatial.ambiguous_selector`**
+
+More than one place answers and none is obviously the one you meant. The error lists the
+candidates. Narrow it (`follow socket :443` rather than `follow socket`), or select one from a
+stream: `find place <selector> | take 1 | enter`. A script never gets a picker — ambiguity is
+deterministic and fails, on purpose.
+
+---
+
+**`follow <name>` says "is a canonical child, not a relationship edge"**
+
+You asked the graph a hierarchy question. `enter` walks the canonical hierarchy; `follow`
+traverses relationships. `look` names the exits this place actually has.
+
+---
+
+**A place I was standing in says `tombstone`**
+
+The object ended while you were there. `Ono-Sendai-E1007 spatial.destination_gone` is the
+refusal for anything that needs it to still exist — it is deliberately *not*
+`spatial.not_found`, which means "there is no such thing". `back` again skips to the nearest
+place that still exists, and the tombstone expires after `spatial.tombstone.lifetime` (1m).
+
+---
+
+**`cd` did not move my place, or moved it when I did not want it to**
+
+`spatial.follow_cwd` decides. `storage-only` (the default) synchronises only while the place is
+already in the filesystem family — so a `cd` cannot end a process investigation. `always`
+synchronises everywhere, `never` nowhere.
 
 ---
 

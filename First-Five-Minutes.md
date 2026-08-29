@@ -3,9 +3,24 @@
 Type `ono`. You get a line that looks like this:
 
 ```text
-Ono-Sendai/0.3.0  local  linux/x86_64
+Ono-Sendai/0.4.0  local  linux/x86_64
+SYSTEM / your-host   local
+
+ exits
+   COMPUTE        4
+   NETWORK        7
+   STORAGE        4
+   CONTAINERS     6
+   IDENTITY       3
+   DEVICES        215
+
+ 199 more neighbours not shown — `near` lists them
+
 local://~ >
 ```
+
+That block is the machine describing itself before you have asked it anything — it is `look`,
+run once. Step 8 is what to do with it.
 
 The prompt is a location URI, and it means what it says: `local` is where commands run, `~` is
 where you are standing. Both of those can change, and when they do the prompt changes with
@@ -49,10 +64,11 @@ ono: Ono-Sendai-E0202 unknown field `cpy` on Process
   perhaps: cpu
 ```
 
-One honest surprise while we are here: `cpu` is `null` for every process in `get process`. A
-CPU share is a rate, and a single procfs read has nothing to compare against — so the provider
-says `null` rather than inventing a zero. Two samples do exist inside `watch process`, and that
-is where CPU numbers live. See [Processes](Processes).
+One honest detail while we are here: `cpu` in `get process` is the share over the process's
+*whole lifetime*, and the record carries `cpu_window` beside it saying exactly which window that
+is. A single procfs read cannot produce an instantaneous rate, so the shell names the window it
+can produce rather than implying "now". For a rate over the last few seconds, `watch process`
+takes two samples. See [Processes](Processes).
 
 ## 3. Look inside a value
 
@@ -168,21 +184,47 @@ relationship it cannot defend.
 
 ## 8. Stand somewhere
 
+The machine is a place. `look` says where you are, `enter` moves you in, `up` and `back` get you
+out:
+
 ```text
-local://~ > enter dir /etc
-local:///etc > leave
+local://~ > enter compute
+local/compute://~ > look
+COMPUTE / your-host   local/compute
+
+ exits
+   processes      733
+   services       603
+   jobs           0
+   cgroups        unsupported — no provider answers for cgroups
+
+ landmarks
+   rustc          high cpu — cpu 87%
+local/compute://~ > up
 local://~ >
 ```
 
+Now the trick worth the whole release — **find something without knowing its name**:
+
+```text
+local://~ > find place --where local.port == 631 | take 1 | enter
+local/listener/127.0.0.1:631://~ > look
+```
+
+You did not have to know it was CUPS. `near` lists what is adjacent, `follow` walks a
+relationship, `map` draws the graph, and `pin` bookmarks a place you will want again.
+[Spatial Navigation](Spatial-Navigation) is the whole story.
+
+The older context stack is still here and does a different job — it narrows commands:
+
 ```text
 local://~ > enter service nginx
-local://service/nginx > get process
+local/service/nginx://service/nginx > get process
 ```
 
 Inside that frame, `get process` means *that service's* processes. It is exactly the same thing
-as `get process --service nginx` — `explain` will even print the explicit form — but it stays
-put while you work. `leave` pops back. [Context and Navigation](Context-and-Navigation) has the
-rest.
+as `get process --service nginx` — but it stays put while you work. `leave` pops back.
+[Context and Navigation](Context-and-Navigation) has the rest.
 
 ## 9. Point at what is on screen
 

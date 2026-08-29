@@ -2,14 +2,13 @@
 
 Ono's help is generated from the same registries the shell dispatches from, so it cannot drift
 from what the shell actually does. If `help` describes it, that description is the contract —
-and on the `implementation` branch documented here every one of the 170 commands it describes
-runs.
+and every one of the 188 commands it describes runs.
 
 ## `help`
 
 ```text
 local://~ > help
-help  —  170 commands, 55 verbs and 60 targets — the shell's whole public surface
+help  —  188 commands, 66 verbs and 63 targets — the shell's whole public surface
 
   get                      Obtain current objects or state.
   find                     Discover by search criteria or location.
@@ -22,6 +21,9 @@ SEE ALSO
   help commands          every stable command
   help get process       one command in full
 ```
+
+`help spatial` is the overview of the v0.4 command family, and `help find place` is the one to
+reach for when you meant `find file` — see [Spatial Navigation](Spatial-Navigation).
 
 One command in full:
 
@@ -207,6 +209,25 @@ The schema is known before anything runs, so the candidates come from `ono.proce
 from a wordlist — and not from running `get process`. One limit: after an adapted external
 stage (`lsblk | where <Tab>`) the incoming schema is not yet known to completion; `type` still
 tells you.
+
+### Values come from the providers now
+
+Since v0.4, completing a *selector* asks the providers for real values — `get service ss<Tab>`
+offers unit names the machine actually has — and it does so without ever blocking the prompt:
+
+- **A 40 ms deadline per keystroke.** A provider slower than that contributes nothing to *this*
+  keystroke; the query finishes on its own thread and leaves what it read in the cache.
+- **A five-second cache.** The first Tab for an expensive target may run out of budget; the next
+  one has it in microseconds.
+- **Nothing is executed.** A snapshot is the read `get <target>` performs and nothing else — no
+  mutation, no candidate run, no side effect.
+- **Every selector is offered, not the one the position would bind.** `get user` declares `uid`
+  then `name`, and `get user ro<Tab>` offering uids would be the one answer that is certainly
+  wrong.
+- Only values that can be *typed back* are offered. A record has no spelling on a command line.
+
+With `spatial.enabled = false`, completion offers nothing from the neighbourhood — an offered
+`enter compute` that would then refuse is worse than no offer at all.
 
 ## History
 
