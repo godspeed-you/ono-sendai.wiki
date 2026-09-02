@@ -131,7 +131,7 @@ unprivileged user's login shell, cuts the network, and asks the binary to prove 
 capability against a process table nobody tuned for the test — **107 cases**, from "a person can
 do ordinary work in ono instead of bash" through hostile filenames, live watches, a remote link
 against a real child agent, host-key pinning against a second `ono` on the loopback, a KUANG/11
-package signed, installed, granted, isolated, audited and removed, the adapters of the v0.3
+package signed, installed, granted, confined, audited and removed, the adapters of the v0.3
 enhancement and the spatial interface of v0.4 — including the two discovery scenarios whose
 house rule is that no case may type the name of the object it discovers.
 

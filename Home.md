@@ -53,7 +53,7 @@ Fourteen new commands — `look`, `near`, `enter`, `follow`, `jump`, `back`, `up
 release: **you can find the listening web service without knowing that it is nginx**. Start at
 [Spatial Navigation](Spatial-Navigation), then [The Map](The-Map).
 
-Also new since v0.3.0: KUANG/11 package **isolation and Ed25519 signatures**, an **agentless**
+Also new since v0.3.0: KUANG/11 package **process confinement and Ed25519 signatures**, an **agentless**
 remote link that really reads a machine with no `ono` on it, **host-key pinning** that refuses a
 changed key, fuzzing in the quality gate, themes, a prompt that carries your git branch, and
 `watch` that subscribes through the kernel where the kernel can tell it.

@@ -4,7 +4,10 @@ The title is kept because links point at it; the content changes shape with ever
 v0.2.0 this page listed 114 declared commands that refused to run. In v0.3.0 it listed depth
 gaps. **In v0.4.0 the list is shorter than it has ever been** — the release closed most of what
 stood here, including four things this page previously called out as missing outright: agentless
-links, package signatures, plugin isolation and fuzzing in the gate.
+links, package signatures, plugin process confinement and fuzzing in the gate. Kernel isolation
+of a native plugin — a filesystem and network boundary the kernel enforces — is **still not
+built**, and the tier says so rather than borrowing the word "sandbox"; see
+[Plugins / KUANG-11](Plugins-KUANG-11).
 
 All 188 declared commands run — `get command | count` is 188, `get command | where phase ==
 "planned" | count` is 0 — so what remains is **depth, proof, and one measured performance

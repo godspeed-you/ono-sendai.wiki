@@ -67,10 +67,10 @@ dev.example.echo  0.1.0    installed  local     0    null
 
 Those are `ono.plugin/1` records — `get plugin | where state == "loaded" | count` is an
 ordinary pipeline, and `to json` shows the rest: `enabled`, `integrity` (a sha256 of the
-package), `isolation`, `source`, `installed_at`, `loaded_at`, `restart_count`, `last_error`.
+package), `isolation`, `execution_tier`, `source`, `installed_at`, `loaded_at`, `restart_count`, `last_error`.
 `MEMORY` is `null` for a package that is installed but not loaded — there is no instance to
 measure. Load it and the figure is real, because the host measures what it limits; see
-*Isolation is enforced, not declared* below.
+*Confinement is enforced, not declared — and it is not isolation* below.
 
 A directory whose manifest does not validate is reported, never silently skipped — an installed
 package that cannot load is a fact about your machine:
@@ -240,10 +240,26 @@ barred by trust or policy). Presence and execution are deliberately different st
 loads **no** package eagerly, queries no network-backed configuration, and that is checked by
 the project's acceptance suite rather than merely intended.
 
-## Isolation is enforced, not declared
+## Confinement is enforced, not declared — and it is not isolation
+
+Three words that are easy to run together, and Ono keeps them apart:
+
+- **capability mediation** — Ono decides which operations the plugin protocol may ask *Ono* to
+  perform. Default-deny, scoped, audited, revocable.
+- **process confinement** — the process-level restrictions the host installs before the package's
+  first instruction: resource ceilings, no-new-privileges, its own session, descriptor and
+  environment hygiene, a private working directory.
+- **kernel isolation** — kernel policy that prevents the process from reaching the filesystem or
+  the network directly. **The `native-process` tier does not provide this.**
+
+> A native KUANG/11 plugin executes as a process of the Ono user. Ono limits its brokered
+> capabilities and applies process confinement, but native execution is not a complete filesystem
+> or network sandbox. Install native plugins only from sources you are willing to run as your
+> user account.
 
 A `native-process` instance is confined **between fork and exec**, so a package cannot escape
-what it agreed to:
+what it agreed to — and every one of these is checked as it is installed, so a control the kernel
+refuses stops the launch instead of being quietly absent:
 
 | Declared | Enforced as |
 |---|---|
@@ -275,8 +291,17 @@ local://~ > get plugin | select state | to json
 [{"state":"enabled"}]
 ```
 
-Filesystem and network access are `broker` — the package asks, the broker decides. It never
-reaches them directly.
+Filesystem and network access are `broker` — when the package asks *Ono*, the broker decides, and
+a call outside a granted scope is refused and audited. That is a boundary around the **host API**,
+not around the process: a `native-process` package runs as your user and can open any file and
+reach any network your account can, without asking Ono at all. `inspect plugin` says so in the
+record — `"filesystem":"broker"`, never `"kernel"` — because a scope the host cannot enforce must
+never be shown as if it were a security boundary.
+
+So a denied capability means **`brokered capability: denied`**. It does not mean **`native direct
+OS access: not isolated by this execution tier`**. `help plugin-trust` states the difference; the
+stronger tier that would close it (`native-isolated`, with seccomp and Landlock) is named in the
+execution-tier model and is not implemented.
 
 ## Capabilities are the security boundary
 
