@@ -22,8 +22,9 @@ sudo apt install ./ono_0.4.1_amd64.deb          # or ono_0.4.1_arm64.deb
 sudo dnf install ./ono-0.4.1-1.x86_64.rpm       # or ono-0.4.1-1.aarch64.rpm
 ```
 
-The package installs `/usr/bin/ono`, the licence and the generated command reference under
-`/usr/share/doc/ono/`, and registers `/usr/bin/ono` in `/etc/shells` (ADR-0122) — so `chsh`
+The package installs `/usr/bin/ono`, the licence, the licences of every crate the binary links
+(`THIRD-PARTY-LICENSES`, generated from the lockfile at each build) and the generated command
+reference under `/usr/share/doc/ono/`, and registers `/usr/bin/ono` in `/etc/shells` (ADR-0122) — so `chsh`
 accepts it without further ceremony:
 
 ```bash
