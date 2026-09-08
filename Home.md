@@ -163,6 +163,6 @@ runtime is called KUANG/11, and yes, the naming is entirely on purpose. See
 [Under the Hood](Under-the-Hood) if you want the project's own documents — the specification,
 two hundred and fifty-odd architecture decision records, and the gate that has to go green.*
 
-**Version documented here:** **v0.4.3**, the `implementation` branch — `ono --version` answers
-`ono 0.4.3`. The latest tagged release is v0.4.1 (2026-09-05), with installable `.deb`/`.rpm`
-packages for x86_64 and aarch64 attached to it; see [Install](Install). Linux only.
+**Version documented here:** **v0.4.3**, released on 2026-09-08 — `ono --version` answers
+`ono 0.4.3`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
+and aarch64 attached to it; see [Install](Install). Linux only.

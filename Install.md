@@ -6,8 +6,7 @@ systems.
 
 ## Option 1: install the package
 
-The [v0.4.1 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.4.1) — the
-latest tagged release; the `implementation` branch this wiki documents stands at v0.4.3 — ships a
+The [v0.4.3 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.4.3) ships a
 `.deb` and an `.rpm` for x86_64 and aarch64 as release assets, built by CI on native runners for
 each architecture (`.github/workflows/release.yml`: `ubuntu-24.04` and `ubuntu-24.04-arm`) and
 installed into fresh Debian and Fedora containers on both architectures — as root, and as an
@@ -17,9 +16,9 @@ and RHEL 9 and their relatives.
 
 ```bash
 # Debian, Ubuntu and relatives
-sudo apt install ./ono_0.4.1_amd64.deb          # or ono_0.4.1_arm64.deb
+sudo apt install ./ono_0.4.3_amd64.deb          # or ono_0.4.3_arm64.deb
 # Fedora, RHEL and relatives
-sudo dnf install ./ono-0.4.1-1.x86_64.rpm       # or ono-0.4.1-1.aarch64.rpm
+sudo dnf install ./ono-0.4.3-1.x86_64.rpm       # or ono-0.4.3-1.aarch64.rpm
 ```
 
 The package installs `/usr/bin/ono`, the licence, the licences of every crate the binary links
@@ -40,7 +39,7 @@ Fedora.
 Check it landed:
 
 ```bash
-ono --version      # ono 0.4.1 from the package; ono 0.4.3 from the implementation branch
+ono --version      # ono 0.4.3
 ono -c 'get process | count'
 ```
 
@@ -57,7 +56,7 @@ takes four commands, and none of them needs an account with anyone.
 **Download the artifact you want, and the files beside it:**
 
 ```bash
-VERSION=0.4.1; ARCH=amd64
+VERSION=0.4.3; ARCH=amd64
 BASE=https://github.com/godspeed-you/ono-sendai/releases/download/v$VERSION
 curl -fLO $BASE/ono_${VERSION}_${ARCH}.deb
 curl -fLO $BASE/SHA256SUMS
@@ -113,8 +112,8 @@ signing is keyless and OIDC-backed, so the project holds no long-lived private s
 need no public key: the bundle carries the signature, the short-lived certificate and the
 transparency-log entry together.
 
-v0.4.1 is the first release signed this way, and the sequence above is what its release
-workflow ran before publishing; `scripts/verify-release.sh` in the repository runs it byte for
+v0.4.1 was the first release signed this way, and the sequence above is what every release
+workflow since has run before publishing; `scripts/verify-release.sh` in the repository runs it byte for
 byte.
 
 ## Plugins from your distribution's package manager
