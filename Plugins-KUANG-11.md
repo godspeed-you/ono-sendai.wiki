@@ -13,17 +13,65 @@ On the `implementation` branch documented here the whole management surface runs
 |---|---|
 | `get plugin`, `load plugin`, `unload plugin` | works |
 | `find plugin`, `inspect plugin`, `verify plugin`, `install plugin`, `remove plugin`, `set plugin` | works |
-| `get capability`, `grant capability`, `revoke capability`, `get audit` | works |
+| `get permission`, `set permission` | works — since v0.4.3, the layer a person decides in |
+| `get capability`, `grant capability`, `revoke capability`, `get audit` | works — the raw mechanism underneath |
 | `get assistant`, `get model`, `get finding` | works — typed, empty tables until an assistant package exists |
 | `ask assistant` | works as far as it can: no assistant is loaded, so it refuses by name |
 
 The whole lifecycle below was run against the example package the workspace builds
 (`kuang-example-plugin`), so every output on this page is real.
 
+## Installing is one sentence
+
+Since v0.4.3 the whole ceremony is the name:
+
+```text
+local://~ > install plugin kubernetes
+
+Kubernetes 0.2.0
+Publisher: io.github.godspeed-you
+Signature: valid
+Publisher trust: project-trusted
+Runtime: native process
+  This plugin runs as the Ono user. KUANG/11 mediates brokered host capabilities and applies process confinement, but this execution tier is not complete filesystem or network isolation.
+
+Recommended access:
+  - Connect to Kubernetes clusters
+  - Read Kubernetes configuration (paths ~/.kube/config, ~/.kube/*.yaml)
+  - Use Kubernetes credentials
+  - Add Kubernetes relationships to Ono
+  - Keep plugin state and read the clock
+
+Asked only when needed:
+  - Run an external login helper
+
+Not granted:
+  - Change Kubernetes resources
+
+Install with recommended access? [Y/n/details] y
+Installed kubernetes 0.2.0. Ready to use.
+local://~ > get k8s-pod --context prod --namespace shop | where phase == "Running"
+```
+
+A short name resolves through the catalogs the host knows — the built-in bootstrap catalog and
+any operator catalog under `~/.config/ono/kuang/catalogs/` — to a canonical id and a release this
+host can run; `path:<directory>` and `git:<url>` references keep working, and a name two catalogs
+answer differently is refused as ambiguous rather than picked. Resolve, verify, plan, consent,
+stage, place, enable, register, report: one transaction, and a failure anywhere leaves no package,
+no enabled state and no grant behind. Nothing is spawned; a `lazy` package loads at the first
+command that reaches it, in the same session. `details` shows every capability, scope, enforcement
+and duration under the plain words; a script writes `--confirm` and gets exactly the recommended
+access, or `--access <profile> --confirm` to name a wider one.
+
+The design is ADR-0600 through ADR-0605 in the core repository, and the specification is
+`docs/kuang11/kuang11-plugin-installation-permissions-spec.md`. The rest of this page is what sits
+underneath.
+
 ## Installed means a directory
 
-There is no package manager yet. A package is installed when a directory under
-`$ONO_PLUGIN_PATH` (default `~/.config/ono/plugins`) holds a `manifest.yaml` and its runtime:
+A package is installed when a directory under `$ONO_PLUGIN_PATH` (default
+`~/.config/ono/plugins`) holds a `manifest.yaml` and its runtime — which is what `install plugin`
+places there, and what you can also lay out by hand:
 
 ```text
 ~/.config/ono/plugins/
@@ -143,19 +191,22 @@ verification result, the runtime's real figures, quotas and counters. `find plug
 searches the configured sources — today the plugin path itself — and reports
 `installed: true/false` per hit.
 
-## Installing needs a confirmed plan
+## Installing from a path, in a script
 
 ```text
 local://~ > install plugin path:/srv/packages/dev.example.other
 ono: Ono-Sendai-E0701 installing `dev.example.other` 0.3.0 from path:/srv/packages/dev.example.other needs the install plan confirmed
-  nothing was written. Write `--confirm` to accept the plan non-interactively (spec §17.4, §31.9)
+  nothing was written. Write `--confirm` to accept the plan non-interactively (spec §17.4, §31.9); `--access <profile>` selects the access it confirms
 local://~ > install plugin path:/srv/packages/dev.example.other --confirm
 TARGET                            OPERATION           STATUS   CHANGED  DURATION
 ono.plugin/1[dev.example.othe...  ono.plugin.install  success  true        686ms
 ```
 
-`path:<directory>` is the only source kind today. `remove plugin <id>` is the same shape in
-reverse, one `ActionResult` row.
+The refusal carries the plan as data, so a script can read what it would have accepted.
+`--confirm` accepts the recommended profile and the safe defaults; a profile that adds explicit
+mutation needs `--access <profile> --confirm`; a destructive permission is never enabled without
+a person, and no flag changes that. `remove plugin <ref>` is the same shape in reverse, one
+`ActionResult` row, and takes the package's permission decisions with it.
 
 ## Loading negotiates first
 
@@ -165,11 +216,13 @@ loaded dev.example.echo (degraded): dev.example.echo.command.emit dev.example.ec
 ```
 
 `load` validates the manifest, negotiates capabilities, and only then starts the runtime. A
-denied *required* capability refuses **before the binary ever starts**. The default broker
-policy is deny, so the example package loads `degraded` with its optional `clock.read`
-denied — and `load` prints the state and the contributed command ids, so what the package can
-and cannot do is visible at the moment it becomes reachable. `--grant clock.read` on the
-`load` line grants it for the session and the state becomes `loaded`.
+denied *required* capability refuses **before the binary ever starts**. An installed package
+loads with what its permissions decided: the example package's `clock.read` is class A —
+extension-local, automatic — so it is included and the state is `loaded`; a package whose
+install-phase permission was denied loads `degraded`, and `load` prints the state and the
+contributed command ids, so what the package can and cannot do is visible at the moment it
+becomes reachable. `--grant <capability>` on the `load` line is the raw session grant underneath
+and still works.
 
 If the runtime is missing you get told exactly that, with the K11 code:
 
@@ -303,6 +356,62 @@ OS access: not isolated by this execution tier`**. `help plugin-trust` states th
 stronger tier that would close it (`native-isolated`, with seccomp and Landlock) is named in the
 execution-tier model and is not implemented.
 
+## Permissions are what you decide; capabilities are what the broker enforces
+
+> A user grants intentions. KUANG/11 grants capabilities.
+
+A **permission** is a statement in a person's words — *Connect to Kubernetes clusters* — that a
+`kuang-package/2` manifest declares and that resolves to one or more exact capabilities with their
+scopes. The host owns the vocabulary around it: the *kind*, the *phase* (automatic, install,
+just-in-time, explicit) and the *risk* are rendered from the host's own class table, and a package
+cannot lower them. `filesystem.write` labelled as harmless is `permission.invalid_mapping` and the
+manifest never runs; nothing that mutates can sit in a recommended profile. A package with no
+declaration gets derived permissions, one per capability, so every older package installs through
+the same flow with plainer wording.
+
+```text
+local://~ > get permission kubernetes
+PERMISSION          TITLE                                  STATE     WHEN         RISK
+cluster-access      Connect to Kubernetes clusters         allowed   always       observe
+kubeconfig-read     Read Kubernetes configuration          allowed   always       sensitive-read
+credential-use      Use Kubernetes credentials             allowed   always       sensitive-read
+spatial-relations   Add Kubernetes relationships to Ono    included  automatic    local
+credential-helper   Run an external login helper           ask       when-needed  execute
+cluster-mutation    Change Kubernetes resources            denied    explicit     mutate
+local://~ > set permission kubernetes --profile operate
+Kubernetes will be allowed to change Kubernetes resources.
+Individual mutate/destructive commands keep their own confirmations and dry-run rules.
+Allow changes? [y/N/details] y
+local://~ > set permission kubernetes cluster-mutation --decision deny | select state | to json
+[{"state":"denied"}]
+```
+
+`--all` adds the support rows and the *legacy* rows — grants made by hand before the layer
+existed, which keep working and are never silently widened. Every decision is kept in
+`~/.config/ono/kuang/permissions.yaml`, every grant it mints carries the permission and the
+profile on the `ono.capability-grant/1` record, and the audit trail correlates the prompt, the
+answer and the grant.
+
+**Just-in-time, at the moment of use.** A permission in the `jit` phase is not granted at install
+and not refused either: the first call that needs it is the question, for the concrete value the
+call names —
+
+```text
+local://~ > get k8s-pod --context eks-prod
+Kubernetes needs to run an external program to authenticate to the selected context:
+  /usr/local/bin/aws
+Allow this helper? [o] once  [s] this session  [a] always for this program  [n] deny  [d] details
+```
+
+— and `always` is a grant scoped to exactly that program. A script cannot be asked; it gets
+`permission.required` (K11304) with the `set permission … --scope programs=…` line that would
+allow it, and nothing was assumed. A denial by a person is `permission.denied` (K11305), leading
+with the permission and naming the elevation.
+
+**Upgrades re-consent only for the delta.** A new version that asks for the same permissions is
+an update; one that adds a permission or widens a scope shows exactly that, and a script that did
+not name the widening is refused with it in the message.
+
 ## Capabilities are the security boundary
 
 Two vocabularies that are easy to confuse:
@@ -374,12 +483,14 @@ enforced is never offered** — which is what keeps the vocabulary from becoming
 A package may contribute **relationship edges** to the spatial model — and only under its
 capability. The rules the acceptance suite pins:
 
-- A package loaded **without** `relation.write` contributes none of its edges to the map, and
-  says which capability it lacks rather than failing silently. Contributions are filtered by
-  capability *before* the merge, not after.
+- A package's `relation.write` is bounded to the relation ids its own declared shapes derive to
+  (the `relations` scope), which is what lets the install include it automatically. A package
+  whose relation permission is **denied** — `set permission <name> spatial-relations --decision
+  deny` — contributes none of its edges to the map, and says which permission it lacks rather than
+  failing silently. Contributions are filtered by capability *before* the merge, not after.
 - A package that contributed nothing **removes** nothing: the map is still the same map.
-- Once granted, the edge appears and **names the contributing package as its provider**. You can
-  always tell a kernel-asserted edge from one a plugin claimed.
+- With the permission held, the edge appears and **names the contributing package as its
+  provider**. You can always tell a kernel-asserted edge from one a plugin claimed.
 - The edge carries a confidence and never claims to have been observed exactly.
 - **Both ends must be places the host can already resolve.** A package asserts an edge; it never
   creates a place, and it cannot create untraceable truth.
@@ -414,16 +525,20 @@ intent from vague text, and an assistant is something you address by name, on pu
 
 The example package's runtime binary is built by the workspace as `kuang-example-plugin`, so
 exercising a real load means building from source. Discovery, `verify` and `inspect` work with
-the manifest alone — drop the YAML above into a directory under `ONO_PLUGIN_PATH` and
-`get plugin` will list it.
+the manifest alone — drop the YAML above into a directory under `ONO_PLUGIN_SOURCES` (default
+`~/.local/share/ono/packages` and `/usr/share/ono/packages`) and `install plugin path:<dir>
+--confirm` places it, or lay it out under `ONO_PLUGIN_PATH` directly and `get plugin` will list it.
 
 ```bash
-ONO_PLUGIN_PATH=/tmp/plugins ono -c 'get plugin'
-ONO_PLUGIN_PATH=/tmp/plugins ono -c 'verify plugin dev.example.echo | to json'
+ONO_PLUGIN_PATH=/tmp/plugins ono -c 'install plugin path:/tmp/sources/dev.example.echo --confirm'
+ONO_PLUGIN_PATH=/tmp/plugins ono -c 'get plugin; get permission echo'
+ONO_PLUGIN_PATH=/tmp/plugins ono -c 'verify plugin echo | to json'
 ```
 
-Enablement and grants are kept under `$XDG_STATE_HOME/ono`, so a scratch `XDG_STATE_HOME` gives
-you a clean slate.
+The Kubernetes provider is the reference: `install plugin kubernetes` resolves it through the
+built-in catalog once its release is in the package cache or a source directory — the host fetches
+nothing from the network. Enablement, decisions and grants are kept under `$XDG_CONFIG_HOME/ono`
+and `$XDG_STATE_HOME/ono`, so scratch values give you a clean slate.
 
 ## What is still shallow
 
