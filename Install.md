@@ -6,7 +6,8 @@ systems.
 
 ## Option 1: install the package
 
-The [v0.4.0 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.4.0) ships a
+The [v0.4.1 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.4.1) — the
+latest tagged release; the `implementation` branch this wiki documents stands at v0.4.3 — ships a
 `.deb` and an `.rpm` for x86_64 and aarch64 as release assets, built by CI on native runners for
 each architecture (`.github/workflows/release.yml`: `ubuntu-24.04` and `ubuntu-24.04-arm`) and
 installed into fresh Debian and Fedora containers on both architectures — as root, and as an
@@ -16,9 +17,9 @@ and RHEL 9 and their relatives.
 
 ```bash
 # Debian, Ubuntu and relatives
-sudo apt install ./ono_0.4.0_amd64.deb          # or ono_0.4.0_arm64.deb
+sudo apt install ./ono_0.4.1_amd64.deb          # or ono_0.4.1_arm64.deb
 # Fedora, RHEL and relatives
-sudo dnf install ./ono-0.4.0-1.x86_64.rpm       # or ono-0.4.0-1.aarch64.rpm
+sudo dnf install ./ono-0.4.1-1.x86_64.rpm       # or ono-0.4.1-1.aarch64.rpm
 ```
 
 The package installs `/usr/bin/ono`, the licence and the generated command reference under
@@ -38,12 +39,112 @@ Fedora.
 Check it landed:
 
 ```bash
-ono --version      # ono 0.4.0
+ono --version      # ono 0.4.1 from the package; ono 0.4.3 from the implementation branch
 ono -c 'get process | count'
 ```
 
-(v0.3.0 is the previous release: 170 commands, no spatial interface and no host-key pinning.
-The v0.2.0 release carried only a bare x86-64 binary, running 56 of the 170 it declared.)
+(v0.4.0 brought the spatial interface and host-key pinning; v0.3.0 had 170 commands and
+neither; the v0.2.0 release carried only a bare x86-64 binary, running 56 of the 170 it
+declared.)
+
+## Verifying a release before you install it
+
+Every release publishes the SHA-256 digest of every artifact, a keyless Sigstore signature over
+that manifest, signed build provenance, and the record of what the build was given. Checking them
+takes four commands, and none of them needs an account with anyone.
+
+**Download the artifact you want, and the files beside it:**
+
+```bash
+VERSION=0.4.1; ARCH=amd64
+BASE=https://github.com/godspeed-you/ono-sendai/releases/download/v$VERSION
+curl -fLO $BASE/ono_${VERSION}_${ARCH}.deb
+curl -fLO $BASE/SHA256SUMS
+curl -fLO $BASE/SHA256SUMS.sigstore.json
+curl -fLO $BASE/build-provenance.json
+curl -fLO $BASE/build-provenance.json.sigstore.json
+```
+
+**Verify the signature over the manifest — first, and this order matters:**
+
+```bash
+cosign verify-blob         --bundle SHA256SUMS.sigstore.json         --certificate-oidc-issuer https://token.actions.githubusercontent.com         --certificate-identity-regexp '^https://github\.com/godspeed-you/ono-sendai/\.github/workflows/release\.yml@refs/tags/v'         SHA256SUMS
+```
+
+A `Verified OK` here means the manifest was signed by this repository's release workflow, running
+on a version tag, and by nobody else. The identity regexp is the whole of the check: without it a
+verification accepts a signature from anyone Sigstore has ever issued a certificate to. If it
+fails, stop — and report it privately, per
+[SECURITY.md](https://github.com/godspeed-you/ono-sendai/blob/main/SECURITY.md).
+
+**Then check the artifact against the manifest you now believe:**
+
+```bash
+sha256sum --check --strict --ignore-missing SHA256SUMS
+```
+
+`--strict` fails on a malformed line rather than warning about it, and `--ignore-missing` is what
+lets you download one package rather than all of them and still get a real answer about that one.
+
+**And, to know where the bytes came from:**
+
+```bash
+cosign verify-blob         --bundle build-provenance.json.sigstore.json         --certificate-oidc-issuer https://token.actions.githubusercontent.com         --certificate-identity-regexp '^https://github\.com/godspeed-you/ono-sendai/\.github/workflows/release\.yml@refs/tags/v'         build-provenance.json
+grep -o "$(sha256sum ono_${VERSION}_${ARCH}.deb | cut -d' ' -f1)" build-provenance.json
+```
+
+The checksum says the bytes are the ones the manifest names. The provenance says which commit,
+which workflow run and which toolchain produced them, and the `grep` is your own confirmation
+that your file's digest is one of the ones it binds.
+
+**Only then:**
+
+```bash
+sudo apt install ./ono_${VERSION}_${ARCH}.deb
+```
+
+Done in the other order — checksums first, signature after — the sequence proves only that the
+download was not corrupted in transit. A manifest an attacker wrote agrees perfectly with the
+artifacts that attacker also wrote.
+
+`cosign` is the one tool you install ([sigstore/cosign](https://github.com/sigstore/cosign)). The
+signing is keyless and OIDC-backed, so the project holds no long-lived private signing key and you
+need no public key: the bundle carries the signature, the short-lived certificate and the
+transparency-log entry together.
+
+v0.4.1 is the first release signed this way, and the sequence above is what its release
+workflow ran before publishing; `scripts/verify-release.sh` in the repository runs it byte for
+byte.
+
+## Plugins from your distribution's package manager
+
+Since v0.4.3 a KUANG/11 plugin can arrive the way the shell itself does. The Kubernetes provider
+ships as `ono-plugin-kubernetes`, a `.deb` and an `.rpm` that place the signed plugin payload under
+`/usr/lib/ono-sendai/plugin-sources/` and nothing else:
+
+```bash
+sudo apt install ono-plugin-kubernetes           # or: sudo dnf install ono-plugin-kubernetes
+ono
+```
+
+```text
+local://~ > install plugin kubernetes
+Source: system package (ono-plugin-kubernetes)
+…
+Install with recommended access? [Y/n/details]
+```
+
+The package manager grants Ono nothing: a payload under the system root is *available*, and is
+neither installed into Ono, trusted nor permitted until you accept that prompt. Ono copies the
+verified payload into its own store, so `apt upgrade` under the root produces a new candidate and
+never touches the plugin you are running until you run `install plugin kubernetes` again; a
+system copy is preferred over a network fetch; the same version with different contents from two
+sources is refused as a conflict; `remove plugin kubernetes` removes Ono's copy and tells you the
+system source remains for `apt remove`. `find plugin kubernetes` shows every source with its kind,
+and `inspect plugin kubernetes` shows where the installed copy came from. The rules are the
+KUANG/11 acquisition addendum in the repository
+(`docs/specs/kuang11/kuang11-plugin-package-acquisition-system-distribution.md`); see
+[Plugins / KUANG-11](Plugins-KUANG-11).
 
 ## Option 2: build it yourself
 
@@ -60,8 +161,8 @@ install -m 0755 target/release/ono ~/.local/bin/ono
 The workspace is 30 crates, so the first build is a decent coffee. Incremental builds after
 that are quick.
 
-`main` holds the released v0.4.0 and is what this wiki documents; `implementation` is where
-work happens and may be ahead of it. Both answer `ono --version` with the workspace version.
+`main` holds the last released state; `implementation` is where work happens, stands at v0.4.3,
+and is what this wiki documents. Both answer `ono --version` with the workspace version.
 
 ## Option 3: build the packages yourself
 
@@ -72,7 +173,7 @@ inside a pinned container (`rust:1.94-slim-bookworm` for the host's own architec
 with the host toolchain, so the packages require the image's glibc rather than your machine's:
 
 ```bash
-scripts/package.sh                                   # dist/ono_0.4.0_amd64.deb, dist/ono-0.4.0-1.x86_64.rpm
+scripts/package.sh                                   # dist/ono_0.4.3_amd64.deb, dist/ono-0.4.3-1.x86_64.rpm
 scripts/package-check.sh                             # install and run them in fresh Debian and Fedora containers
 scripts/package.sh --target aarch64-unknown-linux-gnu    # cross-build the arm64/aarch64 pair
 ```
@@ -155,6 +256,50 @@ Install the new package, or replace the binary. There is no state migration to d
 to restart, and the history file is append-only JSON Lines that older and newer builds both
 read. A package upgrade keeps the `/etc/shells` entry in place (ADR-0122), so a login shell
 survives it.
+
+### From v0.4.0 to v0.4.1
+
+v0.4.1 is a hardening release: no new language, no schema you can see, and one required
+migration — **only if you run a directly listening agent over TCP**.
+
+**v0.4.1 stops accepting anonymous TLS clients.** In v0.4.0 the agent authenticated itself to the
+client and accepted whatever connected. Now both ends prove possession of a key, and an
+authenticated client is still refused until an operator authorizes it. There is no flag that turns
+that off. Once per client, before you upgrade the agent:
+
+```bash
+# On the client
+ono --print-peer-key
+```
+
+Verify the fingerprint through a channel you already trust — read it aloud, compare it over an
+existing SSH session, anything that is not the network you are about to authorize it on. Then on
+the agent's host:
+
+```bash
+ono -c 'add client-key sha256:... --label my-laptop'
+```
+
+That grants observation and nothing else. To let the client perform one action, name it:
+`set client-key sha256:... --allow service.manage`. `get client-key` lists what is authorized and
+`remove client-key` revokes. Skip the step and the client is refused with `Ono-Sendai-E1202
+remote.unauthorized`, and the refusal carries the fingerprint to add — so the migration is
+recoverable from the error message.
+
+Three other things change, and none of them needs an action from you:
+
+- **`host_key.pem` becomes `link_identity.pem`.** The file is copied once, mode `0600` preserved,
+  and the old one is never deleted. Your agent keeps the same key and the same fingerprint, so
+  clients that pinned it are not asked to re-trust anything.
+- **A KUANG/11 plugin that only ran because a confinement control silently failed will now refuse
+  to start**, with a diagnostic naming the control. That is the intended change; the remedy is to
+  fix what the message names, not to disable the check.
+- **A v0.4.0 client cannot talk to a v0.4.1 agent.** It fails safely rather than downgrading
+  authentication. Upgrade both ends, or reach the machine over `--transport ssh`.
+
+The full five-path guide is
+[`docs/MIGRATION.md`](https://github.com/godspeed-you/ono-sendai/blob/main/docs/MIGRATION.md) in
+the repository.
 
 ### From v0.3.0 to v0.4.0
 

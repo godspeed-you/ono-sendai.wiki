@@ -23,6 +23,16 @@ and the next stage gets the objects, not the pixels.
 
 ---
 
+## New in v0.4.3 — install a plugin by name, and grant intentions
+
+`install plugin kubernetes` is the whole ceremony. A short name resolves through a catalog, your
+distribution's package (`apt install ono-plugin-kubernetes`) or a local directory; the prompt
+speaks in permissions a person decides — *Connect to Kubernetes clusters*, *Read Kubernetes
+configuration* — and every one of them resolves to exact capabilities the broker enforces. A
+login helper is asked about at first use, for that one program; changing a cluster is a
+permission you enable deliberately; and how a package reached the machine never decides what it
+may do. See [Plugins / KUANG-11](Plugins-KUANG-11) and [Install](Install).
+
 ## New in v0.4.0 — the machine is a place
 
 > Bash is a command interpreter. PowerShell is an object shell. Ono-Sendai is a systems
@@ -153,6 +163,6 @@ runtime is called KUANG/11, and yes, the naming is entirely on purpose. See
 [Under the Hood](Under-the-Hood) if you want the project's own documents — the specification,
 two hundred and fifty-odd architecture decision records, and the gate that has to go green.*
 
-**Version documented here:** **v0.4.0**, released from `main` on 2026-08-29 — `ono --version`
-answers `ono 0.4.0`. Installable `.deb`/`.rpm` packages for x86_64 and aarch64 are attached to
-the release; see [Install](Install). Linux only.
+**Version documented here:** **v0.4.3**, the `implementation` branch — `ono --version` answers
+`ono 0.4.3`. The latest tagged release is v0.4.1 (2026-09-05), with installable `.deb`/`.rpm`
+packages for x86_64 and aarch64 attached to it; see [Install](Install). Linux only.

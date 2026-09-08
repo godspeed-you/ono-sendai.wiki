@@ -338,18 +338,85 @@ and the trail records it. A hostname that is **not** a link is refused rather th
 
 `map links` draws this host beside the ones you hold links to; see [The Map](The-Map).
 
+## Six things a link keeps apart
+
+A link involves six different questions, and the usual way to get remote trust wrong is to answer
+one of them and believe you have answered another. Each has its own section here, and each says
+what it does **not** settle. The same table is generated from the project's own contract at
+[`docs/reference/remote-trust.md`](https://github.com/godspeed-you/ono-sendai/blob/main/docs/reference/remote-trust.md).
+
+### SSH-carried stdio transport
+
+Over `--transport ssh`, OpenSSH authenticated the far host against your own `known_hosts` before
+Ono saw a byte, and the far side is `ono --agent` reading a pipe OpenSSH already trusts.
+
+**It does not establish:** anything Ono verified. Ono never sees the key OpenSSH accepted, so the
+link has no `transport_fingerprint` and its `authenticated` field is `false` — "peer key visible
+to ono: no". Ono reports the trust source rather than borrowing it. There is no client
+authorization on this path either: the far side's policy is the SSH account's.
+
+### Direct mutual-TLS transport
+
+Over `--transport tcp`, both ends prove possession of a persistent key over TLS 1.3, before Ono's
+own hello. This is the only transport where Ono did the authenticating, and the only one where
+`authenticated` is `true` and `transport_fingerprint` names a key.
+
+**It does not establish:** permission. Encryption is not authentication, and authentication is not
+authorization — a mutually authenticated client is **still refused until it is authorized**.
+There is no flag that turns client authentication off.
+
+### Server host pinning
+
+`add host-key <host> --fingerprint sha256:…` records that this key is that host's. A different
+machine answering for the same name is refused with `Ono-Sendai-E0603
+remote.host_key_changed`, because a changed key is indistinguishable from an interception.
+`set host-key` is the deliberate re-trust; `remove host-key` forgets one.
+
+**It does not establish:** whether *you* may connect. A pin is about the server. It **says nothing
+about whether this client may connect**, which is the server's own decision, and nothing about
+what you may then do.
+
+### Client authorization
+
+On the agent's host, `add client-key <fingerprint> --label laptop` records that an authenticated
+client may connect, and what it may do: observation by default, and exactly the action capability
+ids granted by name with `set client-key <fingerprint> --allow <capability>`. This is the only
+thing on this list that grants authority. An authenticated client nobody authorized is refused
+with `Ono-Sendai-E1202 remote.unauthorized`, and the refusal names its fingerprint so you can
+paste it into `add client-key`.
+
+**It does not establish:** identity. **It is not authentication and does not replace it** — an
+unauthenticated peer has no identity to authorize. It is also not the capability negotiation: the
+agent checks again at dispatch, so a client that constructs a request the offer omitted gains
+nothing.
+
+### Runtime user and UID metadata
+
+A link reports what the far side says it is running as — `runtime_user`, `runtime_uid`,
+`runtime_elevated`. Useful when reading results: a value observed as root is a different
+observation from one observed as a service account.
+
+**It does not establish:** authority. **It grants nothing.** The far side is the one telling you,
+and a self-report is not a credential — it is kept in separate fields from the transport identity
+for exactly that reason.
+
+### Capability negotiation
+
+`link host` prints the targets the far end offered this connection, and that offer is already
+filtered by your authorization: an unauthorized client is not told what it is missing.
+
+**It does not establish:** what is permitted. **The offer is a view of the policy**, never the
+policy itself — the agent refuses at dispatch as well. A target appearing in an offer is also not
+a promise the provider will answer: a denied door renders as a locked door.
+
 ## Security, stated plainly
 
-- Over `ssh`, the authentication and host verification are OpenSSH's, using your `known_hosts`.
-  Ono does not re-implement that stack and does not double-pin the key — the transport
-  truthfully reports that *it* verified nothing, and the protocol-level policy is
-  "unauthenticated by name" rather than a silent default.
-- Over the `tcp` transport, Ono certifies the peer itself: an unknown key is refused (E0702), a
-  changed one is E0603, and both are refusals rather than warnings.
 - Navigation never escalates privilege, and crossing a link is never implicit. Discovery does
   not reach across a link unless you ask.
 - Closing a link closes stdin and reaps the child rather than killing it, so the agent gets to
   exit cleanly instead of racing a signal.
+- Every trust refusal is a refusal, never a prompt: `BatchMode=yes` is unconditional over ssh,
+  and no direct-link failure offers a way past it.
 
 ## What is still shallow
 

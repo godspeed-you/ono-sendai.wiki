@@ -2,16 +2,18 @@
 
 The title is kept because links point at it; the content changes shape with every release. In
 v0.2.0 this page listed 114 declared commands that refused to run. In v0.3.0 it listed depth
-gaps. **In v0.4.0 the list is shorter than it has ever been** — the release closed most of what
+gaps. **In v0.4.3 the list is shorter than it has ever been** — v0.4.0 closed most of what
 stood here, including four things this page previously called out as missing outright: agentless
 links, package signatures, plugin process confinement and fuzzing in the gate. Kernel isolation
 of a native plugin — a filesystem and network boundary the kernel enforces — is **still not
-built**, and the tier says so rather than borrowing the word "sandbox"; see
-[Plugins / KUANG-11](Plugins-KUANG-11).
+built**: the native tier is not a complete filesystem or network sandbox, and it says so rather
+than borrowing the word; see [Plugins / KUANG-11](Plugins-KUANG-11).
 
 All 188 declared commands run — `get command | count` is 188, `get command | where phase ==
 "planned" | count` is 0 — so what remains is **depth, proof, and one measured performance
-defect**. Every claim below was run against the v0.4.0 binary.
+defect**. Every claim below was run against the v0.4.0 binary and re-checked on the v0.4.3
+implementation branch; the KUANG/11 items — installation by name, permissions, catalogs, system
+packages — are built there, and the list below says what still is not.
 
 The per-command view is in the [Command Index](Command-Index). The project's own list is
 `docs/STATE.md` → *Next up* in the repository; this page is the user-facing reading of it.

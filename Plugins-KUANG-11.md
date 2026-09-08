@@ -63,9 +63,18 @@ command that reaches it, in the same session. `details` shows every capability, 
 and duration under the plain words; a script writes `--confirm` and gets exactly the recommended
 access, or `--access <profile> --confirm` to name a wider one.
 
-The design is ADR-0600 through ADR-0605 in the core repository, and the specification is
-`docs/kuang11/kuang11-plugin-installation-permissions-spec.md`. The rest of this page is what sits
-underneath.
+**How the package reached the machine is a separate question.** A payload arrives as a catalog
+artifact fetched over HTTPS (a `.kuang` archive pinned to the catalog's digest, unpacked and
+verified before anything else), a local directory, or a system package your distribution's
+package manager placed under `/usr/lib/ono-sendai/plugin-sources/` — and none of that decides
+anything: the same verification, the same prompt, the same transaction. A system copy is
+preferred over a fetch, an installed package keeps the lineage it came through until you say
+`--source system|catalog|local`, the same version with different contents from two places is
+refused, and `inspect plugin <name>` shows the origin and whether it is still there.
+
+The design is ADR-0600 through ADR-0607 in the core repository, and the specifications are
+`docs/specs/kuang11/kuang11-plugin-installation-permissions-spec.md` and its acquisition addendum
+beside it. The rest of this page is what sits underneath.
 
 ## Installed means a directory
 
