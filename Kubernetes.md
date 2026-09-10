@@ -155,6 +155,7 @@ Read Kubernetes configuration  custom  always  paths ~/.kube/config, ~/.kube/...
 > repeat `~/.kube/config,~/.kube/*.yaml` in the list. The decision is stored in
 > `~/.config/ono/kuang/policy.yaml`; the `SCOPE` column of `get permission` still shows the
 > package's default list after a change, so read that file when you want certainty.
+> ([ono-sendai#128](https://github.com/godspeed-you/ono-sendai/issues/128))
 
 The same applies to certificate files: a minikube kubeconfig points into `~/.minikube/`, so add
 that directory, e.g. `paths=~/.kube/config,~/.kube/*.yaml,~/.minikube/**`.
@@ -850,15 +851,20 @@ a sibling `ono-sendai` checkout, or `ONO_BINARY=/path/to/ono`.
   `spatial.unsupported … names the type KubernetesNamespace, which the geography does not have`,
   `unpin` fails the same way, and while the pin exists `find place` fails too. If that has
   happened to you, delete the entry from `~/.local/state/ono/pins.json`.
+  ([ono-sendai#129](https://github.com/godspeed-you/ono-sendai/issues/129))
 - `find place --type KubernetesPod`, `find place --role workload` and `jump` do not know
   Kubernetes places. Enter them by pipe.
+  ([ono-sendai#129](https://github.com/godspeed-you/ono-sendai/issues/129))
 - A place does not scope `get`; see [section 5](#a-place-is-a-view-and-get-stays-explicit).
+  ([ono-sendai-kubernetes#1](https://github.com/godspeed-you/ono-sendai-kubernetes/issues/1))
 - Exits and `near` show full relation ids such as
   `io.github.godspeed-you.kubernetes.pod_to_node`; the Kubernetes words (`scheduled-on`) appear in
   `get k8s-relation`.
 - A `fn` whose body runs a `get k8s-…` fails with `resolve.command_not_found`. An `alias` works.
+  ([ono-sendai#130](https://github.com/godspeed-you/ono-sendai/issues/130))
 - After `set permission kubernetes kubeconfig-read --scope …`, `get permission` still shows the
   default paths in its `SCOPE` column.
+  ([ono-sendai#128](https://github.com/godspeed-you/ono-sendai/issues/128))
 - A bare `get` of a Kubernetes noun prints every field, one block per object. `select` gives you
   a table.
 
