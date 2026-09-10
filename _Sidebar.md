@@ -32,8 +32,7 @@
 - [Plugins (KUANG/11)](Plugins-KUANG-11)
 
 ### Plugins
-- [Kubernetes](Kubernetes)
-- [Kubernetes Reference](Kubernetes-Reference)
+- [Kubernetes](https://github.com/godspeed-you/ono-sendai-kubernetes/wiki)
 
 ### Operating it
 - [Configuration](Configuration)
