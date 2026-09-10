@@ -31,6 +31,10 @@
 - [Remote Links](Remote-Links)
 - [Plugins (KUANG/11)](Plugins-KUANG-11)
 
+### Plugins
+- [Kubernetes](Kubernetes)
+- [Kubernetes Reference](Kubernetes-Reference)
+
 ### Operating it
 - [Configuration](Configuration)
 - [Scripting](Scripting)

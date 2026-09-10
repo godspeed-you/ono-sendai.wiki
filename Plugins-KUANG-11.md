@@ -545,9 +545,10 @@ ONO_PLUGIN_PATH=/tmp/plugins ono -c 'verify plugin echo | to json'
 ```
 
 The Kubernetes provider is the reference, released as
-[v0.2.0](https://github.com/godspeed-you/ono-sendai-kubernetes/releases/tag/v0.2.0): the built-in
+[v0.2.3](https://github.com/godspeed-you/ono-sendai-kubernetes/releases/tag/v0.2.3): the built-in
 catalog names it, and `install plugin kubernetes` resolves it from a system package your
-distribution installed, from the package cache, or from a source directory. Enablement, decisions and grants are kept under `$XDG_CONFIG_HOME/ono`
+distribution installed, from the package cache, or from a source directory. Setting it up and
+working inside a cluster is its own page: [Kubernetes](Kubernetes). Enablement, decisions and grants are kept under `$XDG_CONFIG_HOME/ono`
 and `$XDG_STATE_HOME/ono`, so scratch values give you a clean slate.
 
 ## What is still shallow
