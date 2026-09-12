@@ -194,12 +194,12 @@ Tab twice lists the candidates when the prefix is ambiguous:
 
 ```text
 local://~ > get s<Tab><Tab>
-s1.ono      s3.ono      service     socket
-s2.ono      sample.txt  session
+service  session  socket
 ```
 
-The candidate list mixes targets with filenames. After `where`, `select`, `sort` and friends,
-Tab offers the **fields of the schema flowing into that stage**:
+Where a verb waits for its target, the targets are listed alone; file names are offered where a
+path can stand — `get file`, `cd`, the arguments of programs. After `where`, `select`, `sort` and
+friends, Tab offers the **fields of the schema flowing into that stage**:
 
 ```text
 get process | where na<Tab>      →  get process | where name
@@ -209,6 +209,37 @@ The schema is known before anything runs, so the candidates come from `ono.proce
 from a wordlist — and not from running `get process`. One limit: after an adapted external
 stage (`lsblk | where <Tab>`) the incoming schema is not yet known to completion; `type` still
 tells you.
+
+### Inside a predicate (since v0.6.1)
+
+Completion follows the predicate the way the grammar reads it: a field, then an operator its
+type supports, then a value, then `and` or `or`, and after those a field again. The compact
+form works the same way — `where size>5G<Tab>` completes the `5G`.
+
+```text
+local://~ > get filesystem | where size <Tab><Tab>
+!=      Inequality.
+<       Less than. A comparison only in expression mode; a redirection in words mode.
+<=      Less than or equal.
+==      Equality. Compares values, converting compatible units first.
+>       Greater than. A comparison only in expression mode; a redirection in words mode.
+>=      Greater than or equal.
+in      List or range membership.
+not in  Negated membership.
+```
+
+- **Operators by type.** Sizes, durations, numbers, instants, ports and enums order; text gets
+  `~=` and `!~=` for regular expressions; a `bool` gets `==` and `!=`, and `and`/`or` right away,
+  because it is a predicate on its own.
+- **Values the type already knows.** After `==` on an enum field its variants, found in any
+  case (`where state == ESTA<Tab>` → `established`); `true` and `false` for a `bool`; after a
+  number compared with a size or a duration, its units (`where size > 5<Tab><Tab>` lists `5GiB`
+  among the others). After `in`, the opening `[`, and inside it the same values. Text and
+  addresses offer nothing — that would take reading the machine.
+- **Each candidate says what it is.** The second Tab lists fields, operators and units with the
+  one line their schema or the language gives them, trimmed to the terminal's width. What gets
+  inserted is the candidate alone.
+- **No file names inside a predicate.** Where nothing fits, Tab offers nothing.
 
 ### Values come from the providers now
 
