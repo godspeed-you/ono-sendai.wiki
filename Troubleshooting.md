@@ -1,16 +1,18 @@
 # Troubleshooting
 
-Symptom first, cause second, fix third. On the `implementation` branch documented here every
-declared command runs, so the surprises left are about *depth*, not existence. See
-[What Is Not Built Yet](What-Is-Not-Built-Yet) for the full map.
+Symptom first, cause second, fix third. As of Ono 0.6.2 every declared command runs, so the
+surprises left are about depth and about a handful of known defects. See
+[What Is Not Built Yet](What-Is-Not-Built-Yet) for the full map, and
+[Errors and Exit Codes](Errors-and-Exit-Codes) for every error by name.
 
 ---
 
-**"`no provider answers`", or E0401 `provider.unavailable`**
+**"`no provider answers`", or `Ono-Sendai-E0401 provider.unavailable`**
 
 The target exists and the system behind it is not there: no systemd-logind for `get session`,
-no container engine socket for `get container` (the message names the sockets it tried), no
-`dpkg` for `get package`. Not a configuration problem on your side, and not a missing feature —
+no container engine socket for `get container` (the message names the sockets it tried), neither
+dpkg/apt nor the RPM database (`dnf`, `yum`, `zypper`) for `get package`. In the static core
+build, `get service` answers the same way. Not a configuration problem on your side, and not a missing feature —
 the refusal names what it looked for.
 
 ---
@@ -32,11 +34,16 @@ get process | where user.name == "root" | count
 
 `cpu` in `get process` is the share over the process's whole lifetime — `cpu_window` says how
 long that is — so a process that is busy *right now* but has been idle for a day scores low. For
-a rate over the last few seconds, use `watch`:
+the rate over a short window, ask for a sample; the command takes at least that long:
 
 ```text
-watch process --every 2s | where kind == "changed" | where process.cpu > 10
+local://~ > get process --sample 500ms | where cpu > 5 | select pid name cpu | take 3
+    PID  NAME           CPU
+   2329  gnome-shell  17.6%
+2471336  2.1.286       7.8%
 ```
+
+Or follow it live: `watch process --every 2s | where kind == "changed" | where process.cpu > 10`.
 
 ---
 
@@ -98,11 +105,11 @@ terminates with `$i` at 3.
 **`get file *.md` finds nothing**
 
 It should find every match — globs are resolved by the shell for native selectors too. A glob
-that matches nothing is refused rather than passed on as a filename:
+that matches nothing is refused, and nothing reaches the command as a filename:
 
 ```text
-ono: Ono-Sendai-E0301 no path matches `*.zzz`
-  quote the pattern to pass it through literally, or check the directory you are in.
+ono: Ono-Sendai-E0301 io.not_found no path matches `*.zzz`
+  quote the pattern to pass it through literally, or check the directory you are in. A pattern that matches nothing is refused rather than passed on as a filename (ADR-0019).
 ```
 
 ---
@@ -129,7 +136,7 @@ Yes: any `failed` row makes the exit status 1. The rows are still there for the 
 ```
 
 `select error.code` reaches into the error and gives you the code string
-(`[{"code":"Ono-Sendai-E0301"}]`) — in v0.3 it projected the whole error under that key.
+(`[{"code":"Ono-Sendai-E0301"}]`).
 
 ---
 
@@ -167,9 +174,20 @@ it by some other means, then `add host-key <host> --fingerprint sha256:…`. `E0
 
 ---
 
+**`Ono-Sendai-E1202 remote.unauthorized` from a listening agent**
+
+The handshake worked and the agent does not know you: authentication proves who you are, and
+authorization is the agent operator's separate decision. The refusal carries your fingerprint
+(`ono --print-peer-key` prints it too). Send it to the operator over a channel you already trust;
+on the agent's host they run `add client-key sha256:… --label <name>`, which grants observation,
+and `set client-key sha256:… --allow <capability>` for one action at a time. There is no flag
+that skips this.
+
+---
+
 **My config file printed `there is no setting …` at startup**
 
-`set config` only accepts the settings the catalogue declares — `get config` lists all 26, and
+`set config` only accepts the settings the catalogue declares — `get config` lists all 71, and
 `get config spatial.` narrows to a prefix. An unknown key is E0202 at every startup and is
 ignored; `get config --problems` lists the same diagnostics. Remove the line. See
 [Configuration](Configuration) for which settings actually have an effect.
@@ -185,10 +203,9 @@ same for `watch host` with no hosts. A real object arrives as the next `added` e
 
 **`diff` reports a change I cannot find**
 
-v0.3 reported *every* object as `changed` when two provider snapshots were compared; v0.4 does
-not — `get user | diff (get user)` is `[]`. What is left is objects whose schema identity does
-not actually distinguish them: two `none`-source filesystems with no uuid, or two mounts sharing
-a target. They get matched against each other and reported `changed`. Read `left` and `right` in
+Two fresh snapshots of the same thing compare equal — `get user | diff (get user)` is `[]`. What
+is left is objects whose schema identity does not actually distinguish them: two `none`-source
+filesystems with no uuid, or two mounts sharing a target (#167). They get matched against each other and reported `changed`. Read `left` and `right` in
 the JSON to see whether the difference is real.
 
 ---
@@ -259,11 +276,80 @@ synchronises everywhere, `never` nowhere.
 
 ---
 
+**`Ono-Sendai-K11105 load.component_not_compiled`**
+
+A WebAssembly component package has no compiled artifact this shell can load: you placed it by
+hand, or upgraded to a shell with a different engine (every upgrade to v0.6.2 does this once).
+The message ends with the exact command; run it:
+
+```text
+run `kuang-compile /home/you/.config/ono/plugins/<package>/runtime/<component>.wasm`
+```
+
+It is harmless to run twice. If the refusal says `untrusted`, a directory above the store is
+writable by other users — make it `g-w`, or point `XDG_CACHE_HOME` elsewhere. If `kuang-compile`
+is not found, your shell was built from source without it:
+`cargo build --release -p ono-kuang-sdk --bin kuang-compile`. See [Plugins](Plugins-KUANG-11).
+
+---
+
+**`Ono-Sendai-E0911 adapter.required_for_structured_pipeline`, or `E0903 adapter.unsupported_invocation`**
+
+You piped an external program into a stage that wants objects, and no adapter can give them —
+for that program, or for that combination of options (`git log -3` is E0903: the adapter knows
+`git log`, not `-3`). The help line offers the ways out:
+
+```text
+local://~ > ls /nonexistent | count
+ono: Ono-Sendai-E0911 adapter.required_for_structured_pipeline `count` is defined over objects, and no adapter can give `ls /nonexistent` structured output
+  `raw ls /nonexistent` runs the program as typed; `ls /nonexistent | from <format>` decodes its output yourself; `get command ls` lists what adapts it
+```
+
+`raw <program>` runs it as typed, bytes in and bytes out; `… | from json` (or `yaml`, `csv`)
+decodes it yourself. See [External Command Adapters](External-Command-Adapters).
+
+---
+
+**`Ono-Sendai-E1302 temporal.not_recorded`**
+
+You asked about a time and scope nothing observed. The message says what each source reaches.
+`start recorder` begins retaining history from now on; it cannot create history that nobody
+observed, and in 0.6.2 it retains Ono's own actions, not process or service state. See
+[Time and History](Time-and-History).
+
+**`changes --since …` printed nothing.** With the recorder off that is a known defect, and means
+*unknown*, never "nothing changed". Check `get recorder` first.
+
+---
+
+**`Ono-Sendai-E1304 temporal.read_only` / `E1305 temporal.present_only`**
+
+The prompt says `[PAST]` or `[PAST?]`: the session is standing in the past, where nothing
+mutates. `now` returns; `present <program>` runs one program in the present without leaving.
+
+---
+
+**`Ono-Sendai-E0104 resolve.not_in_build`**
+
+You are running the static core build, which leaves out the spatial, temporal, change, adapter,
+remote, graph, container, systemd and KUANG/11 tiers. The message names the tier. Install the
+full package for those commands (see [Install](Install)).
+
+---
+
+**`ono -c '…' | head` printed a panic about a broken pipe**
+
+A known defect: when the reader has already gone, the shell panics writing to stdout and exits
+101. The output that reached `head` is correct. Redirect into a file first, or let the reader
+consume everything.
+
+---
+
 **Something is genuinely wrong**
 
 `inspect` the value, `explain` the pipeline, and check `help <command>` for the SAFETY block —
 privilege, capability and provider. If a provider emitted something outside its own schema you
-will get `provider.schema_violation` (E0403), which is a defect worth reporting with the
+will get `Ono-Sendai-E0403 provider.schema_violation`, which is a defect worth reporting with the
 `inspect` output attached.
 
 ---

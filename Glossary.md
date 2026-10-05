@@ -1,16 +1,16 @@
 # Glossary
 
-Words this project uses precisely, in the order you are likely to meet them.
+Words this project uses precisely, in the order you are likely to meet them, as of Ono 0.6.2.
 
-**Verb** — one of 66 curated action words (`get`, `watch`, `trace`, `stop`, `enter`, `look`,
-`follow`, …). The registry is deliberately small so that learning one family teaches you the
+**Verb** — one of 80 curated action words (`get`, `watch`, `trace`, `stop`, `enter`, `look`,
+`plan`, `apply`, `refresh`, …). The registry is deliberately small so that learning one family teaches you the
 next. `help verbs`.
 
-**Target** — one of 63 nouns a verb acts on (`process`, `file`, `socket`, `service`, `place`,
-`host-key`, …). `help targets`.
+**Target** — one of 72 nouns a verb acts on (`process`, `file`, `socket`, `service`, `place`,
+`host-key`, `plan`, `recovery`, `recorder`, …). `help targets`.
 
-**Command** — a verb plus a target (`get process`), or a bare transform (`where`). 188 are
-declared and all 188 run in v0.4.0 (`get command | count`).
+**Command** — a verb plus a target (`get process`), or a bare transform (`where`). 222 are
+declared and all 222 run (`get command | count`).
 
 **Selector** — a positional argument that identifies what to act on: the `4419` in
 `get process 4419`.
@@ -133,20 +133,65 @@ object, the changed fields, and `source` (`poll` or `subscription`).
 **Exact vs inferred** — an edge's `confidence`. Exact means the provider observed it. The
 renderer may not imply certainty the provider does not have.
 
-**Error code / selector** — `Ono-Sendai-E0202` and `type.unknown_field`. The code is stable
-forever; the selector is what `try`/`catch` and predicates match on.
+**Error code / name** — `Ono-Sendai-E0202` and `type.unknown_field`, printed together on every
+error line. The code is stable forever; the name is what `try`/`catch` and predicates match on.
 
-**Declared vs implemented** — the distinction that explained the first edition of this wiki.
-A declared command has a contract and appears in `help`; every declared command now has code
-behind it. The distinction that matters today is *deep vs shallow* — see
-[What Is Not Built Yet](What-Is-Not-Built-Yet).
+**Adapter** — a declared contract that turns a known program's output into values: `ps`, `df`,
+`ss`, `git log`, `journalctl` and others. It rewrites the invocation into the program's
+machine-readable form where one exists and decodes that; it never guesses at a table. Applied
+only when the next stage wants objects. See [External Command Adapters](External-Command-Adapters).
 
-**Phase** — `A`–`J`, the project's implementation sequence, tagged in git, plus `S` for the v0.4
-spatial tranche. Shown in the CONTRACT block of `help`.
+**`raw` / `adapt`** — the two explicit answers to "should this program be adapted?". `raw ls`
+runs the program as typed, bytes in and bytes out, whatever follows it. `adapt ls` demands
+values, and refuses with `adapter.required_for_structured_pipeline` where no adapter answers.
 
-**Spec / ADR** — three immutable, checksummed specifications (v0.2 base, v0.3 adapters, v0.4
-spatial), and the 256 architecture decision records (ADR-0001 … ADR-0402) that resolve everything
-they left open. Where two specs overlap, the later wins. See [Under the Hood](Under-the-Hood).
+**Temporal coordinate** — the session's *when*, beside its *where*. `at -10m` moves it; `now`
+returns. While it is in the past every mutation refuses (`temporal.read_only`), and the prompt
+says `[PAST]` or `[PAST?]`. See [Time and History](Time-and-History).
+
+**Recorder** — the opt-in, user-level collector that turns observation into retained history,
+under `~/.local/share/ono/temporal/`. Off by default; `start recorder`, `get recorder`,
+`remove temporal-history`.
+
+**Evidence** — an observation with its source, its strength (`authoritative`, `asserted`,
+`derived`, `correlated`, `observational`) and three separate instants: when it happened, when Ono
+saw it, when it was stored. Nothing in the system can raise a strength.
+
+**Coverage** — what a source was *able* to observe over an interval, per capability. Coverage is
+what turns "nothing seen" into "absent"; without it the honest answer is *unknown*, and Ono gives
+that answer. A stretch with no coverage is a **gap**, and gaps are drawn.
+
+**Correlation vs cause** — `why` reports a cause only where a registered causal rule found the
+evidence it requires. A change nine seconds before a failure is a correlation and stays one.
+
+**ChangePlan** — a proposed mutation as an object: identity, revision, frozen targets, ordered
+actions, impact, a protection matrix, verification checks, risk. `plan` makes one and changes
+nothing; `apply` carries out a sealed plan once. See [Changing Things](Changing-Things).
+
+**Protection coverage** — the answer to "can this be undone?", computed per mutation domain and
+composed into one of six words: `PROTECTED`, `PARTIALLY_PROTECTED`, `COMPENSATABLE`,
+`TRANSACTIONAL`, `UNPROTECTED`, `UNKNOWN` — always printed with what it does *not* cover. Risk is a
+separate axis.
+
+**Recovery point** (recovery asset) — what protection created before a change: a ZFS or Btrfs
+snapshot, or a file copy in Ono's own store. `get recovery` lists them. A snapshot is a local
+recovery point, never a backup.
+
+**Recovery plan** — what `recover` produces: a plan back, with the newer state it would keep or
+discard listed first. Nothing is restored until it is applied.
+
+**Phase** — `A`–`J`, the implementation sequence of the base shell, plus `S` for the v0.4 spatial
+tranche, `T` for the v0.5 temporal one and `P` for the v0.6 change tranche. Shown in the CONTRACT
+block of `help`.
+
+**Core build** — a static build of the shell without the spatial, temporal, change, adapter,
+remote, graph, container, systemd and KUANG/11 tiers, for containers and embedded Linux. A command
+it leaves out answers `resolve.not_in_build`.
+
+**Spec / ADR** — the checksummed specifications (eleven in `docs/specs/`, from the v0.2 base to the
+v0.10 assistance tranche, plus the KUANG/11 addenda), and some 637 architecture decision records
+(up to ADR-0928) that resolve everything they left open. Where two specs overlap, the later wins.
+The specs for v0.7 to v0.10 are written and not yet built. See [Under the Hood](Under-the-Hood).
 
 **KUANG/11** — the extension runtime. Ono is the deck; KUANG/11 is the software you load into
 it.

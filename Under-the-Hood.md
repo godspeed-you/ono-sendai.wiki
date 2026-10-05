@@ -1,187 +1,191 @@
 # Under the Hood
 
-For the people who want to read along with the project rather than just use it. Everything
-below lives in the [repository](https://github.com/godspeed-you/ono-sendai). This wiki documents
-**v0.4.0**, tagged on `main` on 2026-08-29; a build from it answers `ono --version` with
-`ono 0.4.0`.
+For the people who want to read along with the project as well as use it. Everything below lives
+in the [repository](https://github.com/godspeed-you/ono-sendai). This wiki documents **v0.6.2**,
+tagged on 2026-09-25 and released from `main`; a build from it answers `ono --version` with
+`ono 0.6.2`. The numbers on this page are as of Ono 0.6.2.
 
 ## The documents that matter
 
 | Path | What it is |
 |---|---|
-| `docs/ono_sendai_shell_spec_v0.2.md` | the base specification — 5 805 lines, immutable, checksummed |
-| `docs/ono_sendai_shell_spec_v0.3_external_command_adapters.md` | the External Command Adaptation Layer — 2 182 lines, an enhancement layered on the base |
-| `docs/ono_sendai_shell_spec_v0.4_spatial_systems_interface.md` | the Spatial Systems Interface — 3 835 lines, layered on both |
-| `docs/spec/` | the machine-readable contracts: commands, schemas, verbs, targets, errors, capabilities, grammar, spatial relations |
-| `docs/reference/` | generated from `docs/spec/` — every command, verb, target, schema, error, capability |
-| `docs/decisions/` | 256 architecture decision records, ADR-0001 … ADR-0402 |
-| `docs/releases/` | the written release notes, one file per version |
+| `docs/specs/` | eleven specifications, each immutable and checksummed (`spec.sha256`): v0.2 the base (5 805 lines), v0.3 adapters, v0.4 spatial, v0.4.1 hardening, v0.5 temporal, v0.6 change and recovery, v0.6.1 polish, and v0.7 to v0.10, written and not yet built |
+| `docs/specs/kuang11/` | the KUANG/11 addenda: installation and permissions, package acquisition and system distribution |
+| `docs/contracts/` | the machine-readable contracts the shell dispatches from: commands, schemas, verbs, targets, errors, capabilities, the grammar, providers, adapters, spatial relations, temporal sources and causality rules, change and recovery registries, KUANG/11, hardening limits and release verification |
+| `docs/reference/` | generated from `docs/contracts/` — every command, verb, target, schema, error, capability, the adapters, release verification, remote trust |
+| `docs/adr/` | 637 architecture decision records, up to ADR-0928 |
+| `docs/guides/` | `temporal.md` and `change.md`: the long-form user guides to time and to planned change |
+| `docs/MIGRATION.md` | what an upgrade asks of you, path by path — §1–§5 for v0.4.1, §6–§10 since |
+| `docs/releases/` | the written release notes, one file per version, v0.3.0 to v0.6.2 |
+| `docs/runs/` | the record of each release run: what was executed, on which tree, with which result |
+| `docs/baselines/` | frozen performance snapshots, one per tranche, and the binary-size record |
 | `docs/ACCEPTANCE.md` | what "finished" means, in boxes a script can check |
-| `docs/STATE.md` | the work board, including the post-release backlog |
+| `docs/STATE.md` | the work board; open problems live as GitHub issues, one problem on one surface (ADR-0425) |
 | `AGENTS.md` | the contract the development agents work under |
 
-Three specifications, layered: v0.2 is the base, v0.3 adds the external command adapters, v0.4
-adds the spatial interface. Where two overlap, the later one wins — which is how a failed
-`enter` came to answer `spatial.not_found` (ADR-0191).
-
-The specification is **immutable and checksummed**. Where it turned out to be ambiguous or
-wrong, the document stays exactly as written and the deviation is recorded in an ADR — so the
-complete list of divergences is one `grep` away instead of buried in a diff.
+The specifications are layered: each later one is an enhancement over the earlier, and where two
+overlap the later wins — which is how a failed `enter` came to answer `spatial.not_found`
+(ADR-0191). A specification is never edited after the fact. Where it turned out to be ambiguous
+or wrong, the document stays exactly as written and the deviation is recorded in an ADR, so the
+complete list of divergences is one `grep` away. Twice that has meant renumbering an error family
+whose codes were already spent (ADR-0610, ADR-0801).
 
 ## The contract is the product surface
 
-`docs/spec/commands/*.yaml` is not documentation *about* the shell; it is what the shell
-dispatches from. `help`, completion, `explain` and the reference pages are all generated from
-it, which is why they cannot drift.
+`docs/contracts/commands/*.yaml` is what the shell dispatches from. `help`, completion,
+`explain` and the reference pages are all generated from it, which is why they cannot drift.
+Fifteen files, one per family, 222 commands:
 
 ```yaml
-- id: ono.process.get
-  verb: get
-  target: process
-  summary: Enumerate or resolve processes.
-  stability: stable
-  input: "null"
-  output: stream<ono.process/1>
-  provider_capability: process.list
-  selectors:
-    - {name: pid, type: int, doc: "Resolve one process by id."}
-  options:
-    - {name: tree, type: bool, doc: "Emit the parent/child structure."}
-  privilege: none
-  phase: C
+  - id: ono.process.get
+    verb: get
+    target: process
+    summary: Enumerate or resolve processes.
+    stability: stable
+    argument_mode: words
+    input: "null"
+    output: stream<ono.process/1>
+    provider_capability: process.list
+    selectors:
+      - {name: pid, type: int, doc: "Resolve one process by id, as in `get process 4419` (spec §6.1)."}
+      - {name: name, type: string, doc: "Resolve processes whose name matches exactly."}
+    options:
+      - {name: user, type: "ref<ono.user/1>", repeatable: false, doc: "Restrict to processes of one user."}
+      - {name: tree, type: bool, doc: "Emit the parent/child structure rather than a flat stream."}
+      - {name: sample, type: duration, doc: "Measure `cpu` over this interval …"}
+      - {name: at, type: string, doc: "Evaluate at this instant without changing the session's coordinate …"}
+    privilege: none
+    streaming: true
+    phase: C
 ```
 
-It also explains how the project caught up with itself: every command the contract declared
-and the v0.2.0 release did not build got an outcome test first — 329 of them, in the
-`*_missing.rs` suites under `crates/ono-cli/tests/` — and the run of 2026-08-27 turned them
-green family by family. The test files stay as the executable record of what "works" means.
+The other registries work the same way: `errors.yaml` (178 codes), `verbs.yaml` (80),
+`targets.yaml` (72), the plannable operations of `change/`, the causal rules of
+`temporal/causality.yaml`, the size budgets of `hardening/limits.yaml`. `spec-check` holds the code
+to them in both directions on every gate run.
 
 ## The ADRs worth reading
 
-Each one records a decision the specification did not fix, why, and what test pins it.
+Each one records a decision the specification did not fix, why, and what test pins it. A few
+from each era:
 
 | ADR | What it decides |
 |---|---|
-| 0006 | the error model and the closed, additive code taxonomy |
-| 0008 | the exit-status contract, and why a pipeline that cannot be built runs nothing |
-| 0009 | the concrete grammar and argument modes |
-| 0010 | configuration, layers, config mode, the startup sequence |
-| 0011 | name resolution order and namespaces |
+| 0006, 0008 | the error model and its closed, additive taxonomy; the exit-status contract |
+| 0009–0011 | the grammar and argument modes; configuration and its layers; name resolution and namespaces |
 | 0014 | null semantics, three-valued comparison, and why `where` admits only `true` |
 | 0019 | word expansion — and why a variable is always exactly one argument |
-| 0023 | what a context frame may and may not do |
-| 0024 | live semantics, identity-based sameness, overflow policies |
-| 0028 | how native transforms and Unix programs share one pipeline |
-| 0030 | the two JSON encodings, and why `to json` is one-way |
-| 0033 | positional selection, and how the cursor later sets `@` |
-| 0034 | why `watch` polls, and why every event admits it |
-| 0036/0037 | remote provider projection, and ssh as the first transport |
-| 0050 | the `view` command |
-| 0051 | plugins at the shell boundary |
-| 0069–0071 | `let` captures a pipeline, functions and aliases, the last language gaps |
-| 0072–0074 | `tail`/`join`/`diff`, narrow-terminal stacking, field completion |
-| 0075/0076 | `enter` for every provider-served target, and the implicit-selector seam |
-| 0081–0083 | globs for native selectors, file mutations, `read`/`tail file` |
-| 0088 | network write paths over netlink |
-| 0094 | the typed settings catalogue and configuration layers |
-| 0103–0106 | links and hosts as objects, agentless visibility |
-| 0107–0111 | the KUANG/11 management surface as records |
-| 0112–0115 | the container engine API and the dpkg machine formats |
-| 0118–0120 | piped forms of shell-answered commands, `let` rebinding an enclosing binding, the symlink walk — the fixes for what this wiki's verification pass reported (`implementation` at cc6f4ce) |
+| 0024, 0034 | live semantics, identity-based sameness; why `watch` polls where it must and says so |
+| 0054 | `raw` and `adapt`, the two explicit answers to adaptation |
+| 0124, 0191 | spatial verbs that collide with Unix programs (`look`); a failed `enter` is `spatial.not_found` |
+| 0422 | the RPM database as one provider with three front-ends |
+| 0425 | the backlog is the issue tracker: one problem lives on one surface |
+| 0566, 0569 | the model broker; the WebAssembly component tier |
+| 0600–0609 | KUANG/11 install by name, permissions, acquisition, keyless package signing |
+| 0610–0613, 0775–0786 | the temporal tranche: renumbered errors, evidence, coverage, the recorder, retention |
+| 0800–0850 | the change tranche: plans, protection per domain, ZFS and Btrfs, recovery, plans over links |
+| 0853 | the gate selects test packages by what the diff touched |
+| 0862–0927 | the v0.6.2 foundation: size budgets, `kuang-compile`, the core build, tests that hold under load |
+| 0928 | the toolchain moves to Rust 1.95 so the component runtime can take wasmtime's fixes |
 
 ## The architecture
 
-25 crates, roughly in dependency order:
+48 crates. Roughly in dependency order:
 
 ```text
-ono-core         codes, names, the smallest shared vocabulary
-ono-value        the value model, schemas, provenance, serialisation
-ono-parser       lexer, grammar, incremental parse for the line editor
-ono-process      external execution, PTYs, pipes, signals, jobs
-ono-pipeline     the stream engine: bounded channels, backpressure, cancellation
-ono-command      the registry, the command table, transforms, explain
-ono-render       tables, list, tree, raw, hex, themes, presentation
-ono-editor       the line editor and its latency budget
-ono-graph        graph values for trace
-ono-history      the semantic history
-ono-provider-api the provider trait, capabilities, snapshot/subscribe/watch
-ono-provider-linux / -netlink / -systemd / -net / -container
-ono-adapter      the external-command adapters of the v0.3 enhancement
-ono-protocol     the link protocol, handshake, trust
-ono-remote       both ends of a link, and the ssh transport
-ono-kuang-protocol / -supervisor / -sdk / -testhost
-ono-testkit      the test harness
-ono-cli          the `ono` binary
+ono-core, ono-value          codes and names; the value model, schemas, provenance, serialisation
+ono-parser                   lexer, grammar, incremental parse for the line editor
+ono-process, ono-pipeline    external execution, PTYs, signals, jobs; the stream engine
+ono-command, ono-render      the registry and transforms; tables, trees, themes
+ono-editor, ono-history      the line editor and its latency budget; the semantic history
+ono-graph                    graph values for trace
+ono-provider-api             the provider trait, capabilities, snapshot/subscribe/watch
+ono-provider-linux, -netlink, -systemd, -net, -container
+ono-adapter                  the external-command adapters (v0.3)
+ono-spatial-core, -index, -query, -events, -render       the machine as a place (v0.4)
+ono-protocol, ono-remote     the link protocol, trust and authorization; both ends of a link
+ono-temporal-core, -ledger, -reconstruct, -query, -render, ono-recorder   time (v0.5)
+ono-change-core, -plan, -impact, -protection, -actions, -executor, -render,
+ono-change-recovery, ono-recovery-zfs, -btrfs, -files                    change (v0.6)
+ono-kuang-protocol, -supervisor, -sdk, -testhost, ono-model-broker        KUANG/11
+ono-testkit                  the test harness
+ono-cli                      the `ono` binary
 ```
 
-Roughly 2 000 outcome tests across the workspace.
+Each tranche is a set of crates with its place in the layering written down, and
+`xtask architecture` checks the dependency graph against it — a renderer that could reach a
+provider, a ledger or the network would fail the gate. 7 299 tests across the workspace.
 
 ## The gate
 
 ```bash
-scripts/gate.sh            # format, lint, test, contract check, docs
+scripts/gate.sh            # format, lint, test, fuzz, supply chain, contracts, docs
 scripts/acceptance.sh      # a container, the real binary as a login shell, network cut
-scripts/release-check.sh   # both, plus the packages and the release checklist
-scripts/package.sh         # build the .deb and .rpm into dist/ (in a pinned container)
+scripts/release-check.sh   # all of it on a committed tree, plus the packages and the checklist
+scripts/package.sh         # build the .deb and .rpm into dist/, in a pinned container, within budget
 scripts/package-check.sh   # install and run them in fresh Debian and Fedora containers
+scripts/rebuild-check.sh   # two clean builds, byte-identical packages
+scripts/binary-size.sh     # the stripped size of each shipped binary against its budget
+scripts/build-core.sh      # the static musl core build, checked and held to its budget
+scripts/verify-release.sh  # the release verification sequence, on a download directory
 ```
 
-The middle one is the interesting one: it builds a clean Debian image, installs `ono` as an
+`gate.sh` tests the packages the diff touched and the ones that depend on them (ADR-0853);
+`ONO_TESTS=all` tests every package. It refuses to run on `main` unless you set
+`ONO_ALLOW_MAIN=1`, because implementation belongs on the `implementation` branch.
+
+`acceptance.sh` is the interesting one: it builds a clean Debian image, installs `ono` as an
 unprivileged user's login shell, cuts the network, and asks the binary to prove each advertised
-capability against a process table nobody tuned for the test — **107 cases**, from "a person can
-do ordinary work in ono instead of bash" through hostile filenames, live watches, a remote link
-against a real child agent, host-key pinning against a second `ono` on the loopback, a KUANG/11
-package signed, installed, granted, confined, audited and removed, the adapters of the v0.3
-enhancement and the spatial interface of v0.4 — including the two discovery scenarios whose
-house rule is that no case may type the name of the object it discovers.
+capability against a process table nobody tuned for the test — **258 cases**, from "a person can
+do ordinary work in ono instead of bash" through hostile filenames, live watches, remote links
+with mutual authentication, KUANG/11 packages installed, compiled, confined and removed, the
+adapters, the spatial interface, the temporal coordinate, and plans applied and recovered against
+real ZFS and Btrfs filesystems the suite creates on loop devices. **All 258 pass** on the v0.6.2
+tree, case 152 among them. `--profile core` runs 27 cases against the static core build in a
+`FROM scratch` image; `--group` and `--fail-fast` run a subset.
 
-**106 of the 107 pass.** The one that does not is `152-pathological-sockets`, and v0.4.0 ships
-it red on purpose rather than relaxing the budget — see
-[What Is Not Built Yet](What-Is-Not-Built-Yet).
-
-Since v0.4 the gate also runs the five fuzz targets of spec §35.6 — parser, serializers, remote
-protocol, plugin protocol, system decoders — with a corpus and a bounded run, and a generated
-provider conformance suite held against `docs/spec/providers/*.yaml` (`cargo xtask conformance`,
-which refuses to emit a hole rather than generating one).
-
-`scripts/gate.sh` refuses to run on `main` unless you set `ONO_ALLOW_MAIN=1`, because
-implementation belongs on the `implementation` branch.
+The gate also runs the five fuzz targets of spec §35.6 with a corpus and a bounded run, a
+generated provider conformance suite against `docs/contracts/providers/*.yaml`, `skip-check`
+(every permitted test skip declared, every declared skip still happening), and the terminology
+check that holds this wiki's Install page to the release verification contract.
 
 ## Branches and tags
 
-- `main` — the released product. `v0.4.0` is tagged here, 240 commits after `v0.3.0`.
-- `implementation` — where work happens; promoted to `main` deliberately, by a human.
-- `phase-a` … `phase-j` — one annotated tag per completed phase, so the tree after each phase
-  stays findable.
+- `main` — the released product. `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.4.4`, `v0.5.0`, `v0.6.0`,
+  `v0.6.1` and `v0.6.2` are tagged here; 461 commits lie between `v0.4.0` and `v0.6.2`.
+- `implementation` — where work happens; promoted to `main` deliberately, by a human. A
+  sub-branch is named `implementation-<slug>`.
+- `phase-a` … `phase-j` — one annotated tag per completed phase of the base shell.
 
 ```bash
 git tag -n99 phase-c            # what Phase C delivered, and what proves it
-git switch --detach phase-c     # the tree exactly as that phase left it
+git switch --detach v0.6.2      # the tree this wiki documents
 ```
 
-`main` is now what this wiki documents. `implementation` may be ahead of it; if you want
-exactly v0.4.0, build the tag.
+Every release since v0.4.1 is signed keylessly by the release workflow; see [Install](Install)
+for the verification sequence.
 
 ## How it was built
 
 Test-driven and largely agent-driven, under the contract in `AGENTS.md`: no production code
 before a failing test, every decision the spec does not fix made autonomously and recorded as
-an ADR, and the run ends when `release-check.sh` passes rather than when someone declares
-victory.
+an ADR, and a run that ends when `release-check.sh` prints `the shell is release-ready`.
 
 That is also the honest context for this wiki's favourite subject. The contract-first approach
-produced a very complete design first and a partial implementation (v0.2.0), and the shell
-was built to be candid about which is which. The same discipline closed the gap: a RED suite
-per family, then the increments that turned it green. What remains is depth — polling where
-subscriptions belong, privileged paths proven only by their refusal — and the board says so.
+produced a very complete design first and a partial implementation (v0.2.0), and the shell was
+built to be candid about which is which. The same discipline closed the gap, tranche by tranche,
+each with its own acceptance checklist in `docs/ACCEPTANCE.md` whose every box names an automated
+proof. What remains is depth and a list of defects with issue numbers, and the board says so.
 
 ## Performance, treated as a product feature
 
-Cold start, parse time and the first rows of `get process` are all measured inside the
-container on every acceptance run, against the budgets in spec §34. In practice `ono -c true`
-returns in single-digit milliseconds. Startup loads no plugin, queries no network-backed
-configuration, and does not read history until you reach for it — and the acceptance suite
-checks that rather than trusting it.
+Cold start, the first rows of `get process`, `look`, a first map frame, and the temporal and
+change paths are measured against the budgets in the specifications, and `xtask perf` refuses to
+call a figure from a loaded machine or a debug build a regression. In practice `ono -c true`
+returns in about 6 ms. Startup loads no plugin, opens no temporal store and no plan store, queries
+no network-backed configuration, and does not read history until you reach for it — and the
+acceptance suite checks that. The release binary is 22 MB stripped, and a budget in
+`docs/contracts/hardening/limits.yaml` fails the build that grows it more than ten percent.
 
 ## Reading the source
 
@@ -191,9 +195,11 @@ cd ono-sendai
 cargo doc --open -p ono-value       # the value model is the best entry point
 ```
 
-Start with `crates/ono-value` for how values work, `crates/ono-command/src/impls/mod.rs` for
-exactly which commands this build registers, and `crates/ono-cli/src/native.rs` for how a
-pipeline is split into native and external runs.
+Start with `crates/ono-value` for how values work, `crates/ono-command` for the registry and the
+transforms, and `crates/ono-cli/src/eval/` for how a statement and a pipeline are evaluated —
+`eval/pipeline.rs` is where a pipeline is split into native and external runs. The temporal and
+change layers each have a directory of their own in `crates/ono-cli/src/` (`temporal/`,
+`change/`) that wires the engine crates into the session.
 
 ---
 

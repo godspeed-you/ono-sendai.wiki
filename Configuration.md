@@ -3,10 +3,11 @@
 Ono's config file is an Ono script. Not TOML, not YAML — the same language you type at the
 prompt, which means `explain` works inside it and there is exactly one syntax to learn.
 
-Settings are typed, layered, and every value can tell you which file and line set it. The
-catalogue is **26 keys** in v0.4.0, up from five: the spatial interface brought nineteen of its
-own, and themes and the prompt's source-control segment brought two more. Three of the
-original five are still recorded rather than read; the table at the end says which.
+Settings are typed, layered, and every value can tell you which file and line set it. As of
+Ono 0.6.2 the catalogue holds **71 keys**: seven for the shell and its rendering, nineteen for the
+spatial interface (v0.4), fourteen resource limits (v0.4.1), twelve for time and the recorder
+(v0.5), and nineteen for planned change and recovery (v0.6). A few are recorded and not yet read;
+each table says which.
 
 ## Where it lives
 
@@ -26,10 +27,18 @@ Layers, later overriding earlier:
 | `ONO_CONFIG_DIR=<dir>` | relocate the whole user config tree |
 | `--config <path>` | same as `ONO_CONFIG`, for one invocation |
 | `--no-config` | skip layers 2–4 entirely — your escape hatch |
-| `ONO_PLUGIN_PATH` | where KUANG/11 packages live |
+| `ONO_SYSTEM_CONFIG_DIR=<dir>` | the machine's configuration directory, where an administrator places plugin catalogs beside the trust store (default `/etc/ono`) |
+| `ONO_PLUGIN_PATH` | where installed KUANG/11 packages live (default `~/.config/ono/plugins`) |
+| `ONO_PLUGIN_SOURCES` | the local package source directories `install plugin` searches (default `$XDG_DATA_HOME/ono/packages` and `/usr/share/ono/packages`) |
+| `ONO_PLUGIN_SYSTEM_SOURCES` | the system package roots a distribution package fills (default `/usr/lib/ono-sendai/plugin-sources`) |
 | `ONO_KUANG_SYSTEM_TRUST` | the machine-wide publisher trust store (default `/etc/ono/kuang/trust.yaml`) |
 | `XDG_STATE_HOME` | where history, pins and the KUANG/11 audit trail go |
+| `XDG_DATA_HOME` | where the temporal ledger, the plan store and the recovery store go (default `~/.local/share`) |
+| `XDG_CACHE_HOME` | where compiled KUANG/11 components and fetched packages go (default `~/.cache`) |
 | `NO_COLOR` | plain output, whatever its value |
+
+The session's own environment decides, too: after `set env XDG_CACHE_HOME = …`, `load plugin`
+and `install plugin` use the component store it names (ADR-0917).
 
 ## What you can write in it
 
@@ -62,8 +71,9 @@ VALUE  LAYER  LINE
 
 A key that is not in the catalogue is refused with the nearest real key as a hint, so write
 `get config` first and pick from the list. `set config prompt.identity = false` — a plausible
-guess from the specification — prints `Ono-Sendai-E0202 there is no setting prompt.identity`
-at every startup and changes nothing.
+guess from the specification — prints
+`Ono-Sendai-E0202 type.unknown_field there is no setting `prompt.identity`` at every startup and
+changes nothing.
 
 ## Config mode: it sets, it does not run
 
@@ -72,10 +82,8 @@ run an external command, reach the network, do provider I/O beyond reading the c
 load a plugin.
 
 ```text
-ono: Ono-Sendai-E0702 a configuration file may not run this command
-  configuration is declarative: it sets values with `set`, removes them with `remove`, and
-  defines functions and aliases. It runs nothing else — not an external command, and not one
-  of the shell's own.
+ono: Ono-Sendai-E0702 safety.policy_denied a configuration file may not run this command
+  configuration is declarative: it sets values with `set`, removes them with `remove`, and defines functions and aliases. It runs nothing else — not an external command, and not one of the shell's own (ADR-0010).
 ```
 
 This is why startup is quiet and fast: nothing is eager, no plugin loads, no network is
@@ -84,10 +92,10 @@ touched, and the shell reaches a prompt in single-digit milliseconds on ordinary
 ## A bad config never stops the shell from starting
 
 ```text
-local://~ > ono
-ono: Ono-Sendai-E0001 expected the end of the statement, found `fine` (line 2, column 11)
-  let ok = "fine"
-            ^^^^
+$ ono
+ono: Ono-Sendai-E0001 expected the end of the statement, found `"fine"` (line 2, column 14)
+  let ok = "a" "fine"
+               ^^^^^^
 ```
 
 You get a diagnostic pointing at the span, the file is skipped from that point, and you get a
@@ -125,14 +133,14 @@ Settings are typed. `set config` alone is quiet, like `set env`; pipe it to see 
 
 ```text
 local://~ > set config render.table.max_rows = 2 | to json
-[{"changed":true,"duration":"9600ns","error":null,"message":"render.table.max_rows set at the invocation layer","operation":"ono.config.set","status":"success","target":{"key":"render.table.max_rows"}}]
+[{"target":{"key":"render.table.max_rows"},"operation":"ono.config.set","status":"success","changed":true,"message":"render.table.max_rows set at the invocation layer","error":null,"duration":"3000ns"}]
 
 local://~ > set config render.table.max_rows = "many"
-ono: Ono-Sendai-E0201 `render.table.max_rows` is an int, and a string is not one
+ono: Ono-Sendai-E0201 type.mismatch `render.table.max_rows` is an int, and a string is not one
   `render.table.max_rows` is declared as int; the setting keeps its current value
 
 local://~ > set config no.such.key = 1
-ono: Ono-Sendai-E0202 there is no setting `no.such.key`
+ono: Ono-Sendai-E0202 type.unknown_field there is no setting `no.such.key`
   `get config` lists every setting
 ```
 
@@ -156,11 +164,12 @@ VALUE  LAYER
 | `prompt.vcs` | bool | true | the prompt's `git:<branch>` segment, read from the checkout's own files |
 | `safety.confirm.bulk_threshold` | int | 100 | mutations: more targets than this and the command refuses with E0701 until you write `--confirm` |
 | `prompt.path` | string | `smart` | recorded; no prompt style reads it yet |
-| `history.result_cache` | bytesize | 64 MiB | recorded; retention is counted in results today |
+| `history.result_cache` | bytesize | 64 MiB | superseded by `limits.history_bytes_total`, which the shell reads; nothing reads this one (#175) |
 | `safety.confirm.remote_destructive` | bool | true | recorded; confirmation is not interactive yet |
 
 Those last three are accepted so that a config file written from the specification is not
-refused; their `description` says so in as many words.
+refused; their `description` says so in as many words. If you set `history.result_cache` in an
+older file, move the value to `limits.history_bytes_total`.
 
 ### The spatial interface
 
@@ -204,6 +213,114 @@ means and start feeding scripts a word list. A refusal is also something a scrip
 — `try { look } catch e { $e.name }` reads `spatial.unsupported` — where a missing command is
 indistinguishable from a misconfigured shell.
 
+### Resource limits *(v0.4.1)*
+
+Fourteen keys bound what one operation, one result history and one listening agent may hold. A
+limit reached is a refusal with `resource.item_limit` or `resource.byte_limit`, never a silent
+truncation of what flows through the pipe. `inspect limits` shows each effective value with the
+range it may take:
+
+```text
+local://~ > inspect limits | select key value min max | take 4
+KEY                           VALUE       MIN  MAX
+limits.materialize_items      100000      0    1000000000
+limits.materialize_bytes      128.00 MiB  0 B  1.00 TiB
+limits.command_capture_bytes  256.00 MiB  0 B  1.00 TiB
+limits.history_results        16          0    4096
+```
+
+| Key | Type | Default | What it bounds |
+|---|---|---|---|
+| `limits.materialize_items` | int | 100000 | values one global operation (`sort`, `group`, `count` …) may hold at once; zero permits none |
+| `limits.materialize_bytes` | bytesize | 128 MiB | bytes the same operation may hold; the first ceiling reached wins |
+| `limits.command_capture_bytes` | bytesize | 256 MiB | bytes all captures inside one command may retain together |
+| `limits.history_results` | int | 16 | how many recent results `@-1` … `@-N` can reach |
+| `limits.history_items_per_result` | int | 10000 | values of one result retained for reuse; the emitted output is never cut to fit |
+| `limits.history_bytes_per_result` | bytesize | 16 MiB | bytes of one result retained |
+| `limits.history_bytes_total` | bytesize | 64 MiB | the whole result history, evicted oldest first |
+| `limits.completion_soft_ms` | int | 50 | when completion stops waiting for a provider and answers with what it has |
+| `limits.completion_hard_ms` | int | 150 | when completion stops asking further providers |
+| `limits.orientation_objects` | int | 128 | objects one orientation reads from a target before it counts the rest |
+| `limits.orientation_ceiling` | int | 16384 | the ceiling for a target whose count cannot be kept true |
+| `limits.remote_connections` | int | 32 | authenticated connections one listening agent accepts |
+| `limits.remote_pending_handshakes` | int | 16 | connections mid-negotiation at once |
+| `limits.remote_connections_per_client` | int | 4 | connections one client fingerprint may hold |
+| `limits.remote_handshake_timeout_ms` | int | 10000 | how long TLS and negotiation may take |
+
+The four `limits.remote_*` keys are read by a listening agent from the environment layer only,
+and their descriptions in `get config` are out of date (#190).
+
+### Time and the recorder *(v0.5)*
+
+Twelve keys. The behaviour behind them is [Time and History](Time-and-History).
+
+| Key | Type | Default | What it decides |
+|---|---|---|---|
+| `temporal.recording.enabled` | bool | false | whether the recorder persists history across sessions. Off by default, by contract: a shell that keeps history without being asked is surveillance |
+| `temporal.retention.max_age` | duration | `1d` | the oldest data the ledger keeps |
+| `temporal.retention.max_size` | bytesize | 512 MiB | the size ceiling; whichever ceiling removes data first wins |
+| `temporal.checkpoint.interval` | duration | `5m` | how often the recorder writes a checkpoint — the trade between store size and how fast `at` answers |
+| `temporal.flush.interval` | duration | `2s` | how long an event may sit unflushed; a crash loses at most this, and the loss is drawn as a gap |
+| `temporal.session.max_events` | int | 100000 | the bound on the in-memory session ledger, which exists without the recorder and ends with the session |
+| `temporal.timeline.default_window` | duration | `30m` | how far back a bare `timeline` reaches |
+| `temporal.timeline.default_depth` | int | 3 | how many causal hops `why` follows before it says there is more |
+| `temporal.why.max_candidates` | int | 1000 | candidate events one causal query considers before it stops and says so |
+| `temporal.remote.clock_uncertainty_warn` | duration | `100ms` | the clock offset above which a remote event's order is shown as uncertain |
+| `temporal.record.process_argv` | bool | false | whether full process command lines are persisted. Off, because argv carries secrets |
+| `temporal.ui.show_source_tags` | bool | true | whether a rendered event carries its source tag (`[ono]`, `[systemd]`) |
+
+`set config temporal.recording.enabled = true` at the prompt starts nothing persistent for later
+sessions: it is a session setting like any other. To record across sessions, put the line in
+`config.ono`. `start recorder` starts recording for the session you are in.
+
+### Change and recovery *(v0.6)*
+
+Nineteen keys. The behaviour behind them is [Changing Things](Changing-Things). One rule governs
+all of them: **the strictest requirement in force applies**, whichever of configuration, profile
+or plan states it. A plan may ask for more protection than the configuration and never for less.
+
+| Key | Type | Default | What it decides |
+|---|---|---|---|
+| `change.default_protection` | string | `prefer` | the protection mode a plan runs under: `off`, `prefer`, `require` or `maximize` |
+| `change.default_strategy` | string | `sequential` | the execution strategy: `sequential`, `batch <n>`, `canary <n>`, `parallel <n>` |
+| `change.high_risk_requires_ack` | bool | true | whether a HIGH plan needs `--accept-risk` |
+| `change.critical_risk_requires_ack` | bool | true | whether a CRITICAL plan needs `--accept-risk` |
+| `change.allow_opaque_actions` | bool | false | whether `plan --opaque` may be used at all on this host |
+| `change.bulk.warn_targets` | int | 10 | the target count above which a plan's scope is called out |
+| `change.bulk.high_risk_targets` | int | 50 | the target count above which a plan is HIGH risk |
+| `change.profile` | string | `none` | a preset that only tightens: `interactive`, `cautious`, `fleet`, `scripted` |
+| `recovery.retention` | duration | `1d` | how long a recovery point is kept after its plan verified; a failed plan's points are exempt |
+| `recovery.max_auto_snapshot_count` | int | 32 | how many automatic recovery points one plan may propose |
+| `recovery.min_filesystem_free` | string | `10%` | the free-space floor protection stays above — a share or a quantity such as `2GiB` |
+| `recovery.prefer_read_only_snapshots` | bool | true | whether snapshots are made read-only where the mechanism allows |
+| `recovery.zfs.enabled` | bool | true | whether the ZFS recovery provider is registered |
+| `recovery.zfs.prefer_selective_restore` | bool | true | whether reading files out of a snapshot is preferred over rolling the dataset back |
+| `recovery.zfs.allow_destructive_rollback` | bool | false | whether a rollback that destroys newer snapshots, bookmarks or clones may be planned at all |
+| `recovery.btrfs.enabled` | bool | true | whether the Btrfs recovery provider is registered |
+| `recovery.btrfs.prefer_read_only_snapshots` | bool | true | whether Btrfs recovery snapshots are read-only |
+| `recovery.btrfs.root_recovery` | string | `next-boot` | how a root recovery is carried out: `online-selective`, `offline-replacement`, `next-boot` |
+
+A profile is expanded by `get config --profile`, one row per setting it touches, with what the
+configuration wrote, what the profile asks for and what is in force. With
+`set config change.profile = cautious` in the config file:
+
+```text
+local://~ > get config --profile
+KEY                          CONFIGURED  PROFILE     EFFECTIVE  SOURCE
+change.default_protection    prefer      require     require    profile cautious
+recovery.retention           86400s      259200s     259200s    profile cautious
+recovery.min_filesystem_...  10%         15%         15%        profile cautious
+change.allow_opaque_actions  false       false       false      configuration
+change.high_risk_require...  true        true        true       configuration
+change.critical_risk_req...  true        true        true       configuration
+risk gate                    null        moderate+   moderate+  profile cautious
+prompts                      null        yes         yes        profile cautious
+change.default_strategy      sequential  sequential  null       profile cautious
+```
+
+A change setting Ono cannot read keeps its default and is reported at start-up and by
+`get config --problems`, while every other key keeps the value you gave it (ADR-0826).
+
 ## What you can control right now
 
 | Want | How |
@@ -219,6 +336,11 @@ indistinguishable from a misconfigured shell.
 | fewer landmarks | raise `spatial.landmarks.high_cpu`, or `spatial.landmarks.enabled = false` |
 | no animation in live views | `set config spatial.reduced_motion = true` |
 | a lower (or higher) bulk-confirmation threshold | `set config safety.confirm.bulk_threshold = 10` |
+| history that survives the session | `set config temporal.recording.enabled = true` in the config file |
+| a week of history | `set config temporal.retention.max_age = 7d` |
+| plans that refuse to run unprotected | `set config change.default_protection = require`, or `change.profile = cautious` |
+| recovery points kept longer | `set config recovery.retention = 72h` |
+| a sort over more than 100 000 values | `set config limits.materialize_items = 1000000` |
 | no colour | `NO_COLOR=1` in your environment |
 | a different config file | `ONO_CONFIG=/path/to/file.ono` |
 | no config at all | `ono --no-config` |

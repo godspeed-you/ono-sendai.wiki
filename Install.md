@@ -6,7 +6,8 @@ systems.
 
 ## Option 1: install the package
 
-The [v0.4.3 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.4.3) ships a
+The [v0.6.2 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.6.2), released on
+2026-09-25 and documented here, ships a
 `.deb` and an `.rpm` for x86_64 and aarch64 as release assets, built by CI on native runners for
 each architecture (`.github/workflows/release.yml`: `ubuntu-24.04` and `ubuntu-24.04-arm`) and
 installed into fresh Debian and Fedora containers on both architectures — as root, and as an
@@ -16,15 +17,18 @@ and RHEL 9 and their relatives.
 
 ```bash
 # Debian, Ubuntu and relatives
-sudo apt install ./ono_0.4.3_amd64.deb          # or ono_0.4.3_arm64.deb
+sudo apt install ./ono_0.6.2_amd64.deb          # or ono_0.6.2_arm64.deb
 # Fedora, RHEL and relatives
-sudo dnf install ./ono-0.4.3-1.x86_64.rpm       # or ono-0.4.3-1.aarch64.rpm
+sudo dnf install ./ono-0.6.2-1.x86_64.rpm       # or ono-0.6.2-1.aarch64.rpm
 ```
 
-The package installs `/usr/bin/ono`, the licence, the licences of every crate the binary links
+The package installs `/usr/bin/ono` and, beside it, `/usr/bin/kuang-compile` — the tool
+`install plugin` runs once on a WebAssembly component package (since v0.6.2; see
+[Plugins](Plugins-KUANG-11)). It also installs the licences of every crate the binaries link
 (`THIRD-PARTY-LICENSES`, generated from the lockfile at each build) and the generated command
-reference under `/usr/share/doc/ono/`, and registers `/usr/bin/ono` in `/etc/shells` (ADR-0122) — so `chsh`
-accepts it without further ceremony:
+reference: under `/usr/share/doc/ono/` from the `.deb`, and with the licences under
+`/usr/share/licenses/ono/` from the `.rpm`. It registers `/usr/bin/ono` in `/etc/shells`
+(ADR-0122) — so `chsh` accepts it without further ceremony:
 
 ```bash
 chsh -s /usr/bin/ono
@@ -39,13 +43,12 @@ Fedora.
 Check it landed:
 
 ```bash
-ono --version      # ono 0.4.3
+ono --version      # ono 0.6.2
 ono -c 'get process | count'
 ```
 
-(v0.4.0 brought the spatial interface and host-key pinning; v0.3.0 had 170 commands and
-neither; the v0.2.0 release carried only a bare x86-64 binary, running 56 of the 170 it
-declared.)
+The release binary is 22 MB stripped, about half of what v0.6.1 was, and a size budget in the
+build keeps it there.
 
 ## Verifying a release before you install it
 
@@ -56,7 +59,7 @@ takes four commands, and none of them needs an account with anyone.
 **Download the artifact you want, and the files beside it:**
 
 ```bash
-VERSION=0.4.3; ARCH=amd64
+VERSION=0.6.2; ARCH=amd64
 BASE=https://github.com/godspeed-you/ono-sendai/releases/download/v$VERSION
 curl -fLO $BASE/ono_${VERSION}_${ARCH}.deb
 curl -fLO $BASE/SHA256SUMS
@@ -118,62 +121,79 @@ byte.
 
 ## Plugins from your distribution's package manager
 
-Since v0.4.3 a KUANG/11 plugin can arrive the way the shell itself does. The Kubernetes provider
-ships as `ono-plugin-kubernetes`, a `.deb` and an `.rpm` that place the signed plugin payload under
-`/usr/lib/ono-sendai/plugin-sources/` and nothing else:
+Since v0.4.3 a KUANG/11 plugin can arrive the way the shell itself does. A plugin publisher may
+ship a `.deb` or `.rpm` that places the signed plugin payload under
+`/usr/lib/ono-sendai/plugin-sources/` and nothing else. The package manager grants Ono nothing: a
+payload under the system root is *available*, and is neither installed into Ono, trusted nor
+permitted until you run `install plugin <name>` and accept its prompt. Ono copies the verified
+payload into its own store, so a package-manager upgrade produces a new candidate and never
+touches the plugin you are running until you install it again; a system copy is preferred over a
+network fetch; the same version with different contents from two sources is refused as a
+conflict; `remove plugin <name>` removes Ono's copy and tells you the system source remains for
+the package manager. `find plugin <name>` shows every source with its kind, and
+`inspect plugin <name>` shows where the installed copy came from. A system root writable by
+anyone but root is set aside with a warning (`plugin.source_root_rejected`).
 
-```bash
-sudo apt install ono-plugin-kubernetes           # or: sudo dnf install ono-plugin-kubernetes
-ono
-```
-
-```text
-local://~ > install plugin kubernetes
-Source: system package (ono-plugin-kubernetes)
-…
-Install with recommended access? [Y/n/details]
-```
-
-The package manager grants Ono nothing: a payload under the system root is *available*, and is
-neither installed into Ono, trusted nor permitted until you accept that prompt. Ono copies the
-verified payload into its own store, so `apt upgrade` under the root produces a new candidate and
-never touches the plugin you are running until you run `install plugin kubernetes` again; a
-system copy is preferred over a network fetch; the same version with different contents from two
-sources is refused as a conflict; `remove plugin kubernetes` removes Ono's copy and tells you the
-system source remains for `apt remove`. `find plugin kubernetes` shows every source with its kind,
-and `inspect plugin kubernetes` shows where the installed copy came from. The rules are the
+The Kubernetes provider ships this way as `ono-plugin-kubernetes`; its installation is described
+in [its own wiki](https://github.com/godspeed-you/ono-sendai-kubernetes/wiki). The rules are the
 KUANG/11 acquisition addendum in the repository
 (`docs/specs/kuang11/kuang11-plugin-package-acquisition-system-distribution.md`); see
 [Plugins / KUANG-11](Plugins-KUANG-11).
 
 ## Option 2: build it yourself
 
-You need Rust **1.94 or newer**. The repository pins the toolchain in `rust-toolchain.toml`,
+You need Rust **1.95 or newer**. The repository pins the toolchain in `rust-toolchain.toml`,
 so rustup picks the right one without being asked.
 
 ```bash
 git clone https://github.com/godspeed-you/ono-sendai
 cd ono-sendai
 cargo build --release -p ono-cli
-install -m 0755 target/release/ono ~/.local/bin/ono
+# `install plugin` compiles a component package with this tool, once; build it in a cargo run of
+# its own, so the shell does not link the compiler (docs/MIGRATION.md §10)
+cargo build --release -p ono-kuang-sdk --bin kuang-compile
+install -m 0755 target/release/ono target/release/kuang-compile ~/.local/bin/   # or anywhere on your PATH
 ```
 
-The workspace is 30 crates, so the first build is a decent coffee. Incremental builds after
+Build `kuang-compile` even if you have no plugin in mind: without it on your `PATH` (or beside
+`ono`), `install plugin` refuses a component package and names the missing tool.
+
+The workspace is 48 crates, so the first build is a decent coffee. Incremental builds after
 that are quick.
 
-`main` holds the last released state; `implementation` is where work happens, stands at v0.4.3,
-and is what this wiki documents. Both answer `ono --version` with the workspace version.
+`main` holds the last released state, v0.6.2, which is what this wiki documents;
+`implementation` is where work happens and may be ahead of it. Both answer `ono --version` with
+the workspace version.
+
+### The core build, for containers and embedded Linux *(v0.6.2)*
+
+A second profile builds the object shell alone — the language, the evaluator, typed pipelines,
+the native commands, the Linux and network providers — as one static musl binary of about 7 MB:
+
+```bash
+scripts/build-core.sh          # builds, checks it is static, runs it, holds it to its size budget
+# which is, underneath:
+cargo build --release -p ono-cli --no-default-features --features core --target x86_64-unknown-linux-musl
+```
+
+It leaves out the systemd, container, remote, spatial, temporal, change, graph, adapter and
+KUANG/11 tiers. A command of a tier it leaves out answers `Ono-Sendai-E0104 resolve.not_in_build`,
+naming the tier, with status 126; `get service` refuses with the same `provider.unavailable` a full
+build gives on a host without systemd; `help` and completion show only what the build carries,
+and `ono --version` names the profile. The default build is the full product, unchanged.
 
 ## Option 3: build the packages yourself
 
 `scripts/package.sh` builds the same `.deb` and `.rpm` the release ships, into `dist/`
 (ADR-0121, ADR-0123). It needs `cargo-deb`, `cargo-generate-rpm` and `cross`
 (`cargo install --locked <tool>`) plus a container runtime — the binary is always compiled
-inside a pinned container (`rust:1.94-slim-bookworm` for the host's own architecture), never
-with the host toolchain, so the packages require the image's glibc rather than your machine's:
+inside a pinned Debian bookworm Rust image (named with its digest in `scripts/package.sh`), never
+with the host toolchain, so the packages require the image's glibc and nothing newer from your
+machine. Each packaged binary is held to the size budget of its target triple, and the RPM is
+byte-reproducible:
 
 ```bash
-scripts/package.sh                                   # dist/ono_0.4.3_amd64.deb, dist/ono-0.4.3-1.x86_64.rpm
+scripts/package.sh                                   # dist/ono_0.6.2_amd64.deb, dist/ono-0.6.2-1.x86_64.rpm
 scripts/package-check.sh                             # install and run them in fresh Debian and Fedora containers
 scripts/package.sh --target aarch64-unknown-linux-gnu    # cross-build the arm64/aarch64 pair
 ```
@@ -215,15 +235,25 @@ Everything follows the XDG base directory spec.
 | System configuration | `/etc/ono/config.ono` | — |
 | Themes | `~/.config/ono/themes/<name>.toml` | `XDG_CONFIG_HOME` |
 | Pinned remote host keys | `~/.config/ono/hosts.json` | `XDG_CONFIG_HOME` |
-| This host's agent key | `~/.config/ono/host_key.pem` | `--host-key <path>` |
+| This host's link identity | `~/.config/ono/link_identity.pem` | `--host-key <path>` |
+| Clients a listening agent here accepts | `~/.config/ono/authorized_clients` | `XDG_CONFIG_HOME` |
 | KUANG/11 capability policy | `~/.config/ono/kuang/policy.yaml` | `XDG_CONFIG_HOME` |
 | KUANG/11 publisher trust | `~/.config/ono/kuang/trust.yaml`, `/etc/ono/kuang/trust.yaml` | `ONO_KUANG_SYSTEM_TRUST` |
+| KUANG/11 permission decisions | `~/.config/ono/kuang/permissions.yaml` | `XDG_CONFIG_HOME` |
+| KUANG/11 model providers | `~/.config/ono/kuang/models.yaml` | `XDG_CONFIG_HOME` |
+| KUANG/11 operator catalogs | `~/.config/ono/kuang/catalogs/`, `/etc/ono/kuang/catalogs/` | `ONO_SYSTEM_CONFIG_DIR` |
 | KUANG/11 packages | `~/.config/ono/plugins` | `ONO_PLUGIN_PATH` |
+| KUANG/11 compiled components | `~/.cache/ono/kuang/compiled/`, `/usr/lib/ono-sendai/kuang-compiled/` | `XDG_CACHE_HOME` |
+| Temporal ledger (only once you `start recorder`) | `~/.local/share/ono/temporal/ledger.sqlite3` | `XDG_DATA_HOME` |
+| Change plans | `~/.local/share/ono/change/plans.sqlite3` | `XDG_DATA_HOME` |
+| File recovery points | `~/.local/share/ono/change/recovery/` | `XDG_DATA_HOME` |
 | History | `~/.local/state/ono/history.jsonl` | `XDG_STATE_HOME` |
 | Spatial pins | `~/.local/state/ono/pins.json` | `XDG_STATE_HOME` |
 | KUANG/11 audit trail | `~/.local/state/ono/kuang/audit.jsonl` | `XDG_STATE_HOME` |
 
-Nothing is created until it is needed, and history is not even read until you reach for it.
+Nothing is created until it is needed, and history is not even read until you reach for it. The
+temporal ledger, the plan store and the recovery store are created `0700`/`0600` the first time
+something writes to them; a shell that never records and never plans creates none of them.
 Note what is *not* in that table: the navigation trail. It is session state and is not written
 to disk unless you set `spatial.trail.persist` (see [Configuration](Configuration)). Pins are,
 which is why `jump @edge-proxy` still works tomorrow.
@@ -239,12 +269,13 @@ ono -                                  # read a script from stdin, explicitly
 ono --agent                            # be the far end of a remote link
 ono --agent --listen 127.0.0.1:7734    # …over an authenticated TCP transport
 ono --agent --print-host-key           # the fingerprint a peer pins you by
+ono --print-peer-key                   # this shell's own fingerprint, for an agent's operator
 ```
 
 Useful flags: `--config <path>` to use exactly one file, `--no-config` to use none (your
-escape hatch when a config file misbehaves), `-V`, `-h`. The `--agent` family is not in `-h`,
-because it is machinery for the far end of a link rather than something you type by hand — see
-[Remote Links](Remote-Links).
+escape hatch when a config file misbehaves), `-V`, `-h`. `ono --help` lists those and
+`--print-peer-key`, and leaves out the `--agent` family — machinery for the far end of a link,
+documented in [Remote Links](Remote-Links).
 
 A bare `ono` decides between "prompt" and "script" by looking at whether stdin is a terminal,
 not by how it was invoked. That is deliberate: the alternative silently ignores a piped script
@@ -252,10 +283,46 @@ and exits successfully having done nothing at all.
 
 ## Upgrading
 
-Install the new package, or replace the binary. There is no state migration to do, no daemon
-to restart, and the history file is append-only JSON Lines that older and newer builds both
-read. A package upgrade keeps the `/etc/shells` entry in place (ADR-0122), so a login shell
-survives it.
+Install the new package, or replace the binary. There is no daemon to restart, and the history
+file is append-only JSON Lines that older and newer builds both read. A package upgrade keeps the
+`/etc/shells` entry in place (ADR-0122), so a login shell survives it. The full guide is
+[`docs/MIGRATION.md`](https://github.com/godspeed-you/ono-sendai/blob/main/docs/MIGRATION.md) in
+the repository; the short version, newest first:
+
+### To v0.6.2 — compile your components once
+
+`ono` no longer carries a compiler. A WebAssembly component package installed before v0.6.2 has
+no compiled artifact yet, so its first load refuses with `load.component_not_compiled`
+(`Ono-Sendai-K11105`) and names the exact `kuang-compile …` command to run. Run it once per
+component; the packages install `/usr/bin/kuang-compile`, and a source build needs it built too
+(above). Every later upgrade that changes the WebAssembly engine asks again, once. A component
+store below a directory other users can write is refused as `untrusted`, naming the directory
+(MIGRATION §10).
+
+### To v0.6.0 / v0.6.1 — nothing to do
+
+Planned change is opt-in: a shell that never types `plan` behaves as v0.5 did. The new
+`change.*` and `recovery.*` settings default to the reference configuration,
+`change.default_protection = prefer` among them.
+v0.6.1 is a polish release; a `custom` permission row now shows the scope actually stored.
+
+### To v0.5.0 — nothing starts watching you
+
+Persistent recording is off until you `start recorder` or set `temporal.recording.enabled`.
+`look`'s change section can now say `unknown` where v0.4 showed nothing — it reports an absence
+only where something was watching. The temporal errors are E1301–E1314 (the specification's
+E1101–E1114 were already taken); match on names (MIGRATION §9).
+
+### To v0.4.4 — keyless plugin signatures
+
+Nothing changes for an existing package. A package may now carry a Sigstore bundle, and
+`trust.yaml` may enrol a publisher's CI identity under `identities:` (MIGRATION §8).
+
+### To v0.4.3 — plugins installed by name
+
+No manifest migration. Existing grants are kept and shown as permissions (`allowed`, `custom`,
+`legacy`); bounded extension-local capabilities such as `clock.read` are now included by default,
+and `install plugin` grants a package's recommended, read-only access (MIGRATION §6, §7).
 
 ### From v0.4.0 to v0.4.1
 
@@ -297,9 +364,7 @@ Three other things change, and none of them needs an action from you:
 - **A v0.4.0 client cannot talk to a v0.4.1 agent.** It fails safely rather than downgrading
   authentication. Upgrade both ends, or reach the machine over `--transport ssh`.
 
-The full five-path guide is
-[`docs/MIGRATION.md`](https://github.com/godspeed-you/ono-sendai/blob/main/docs/MIGRATION.md) in
-the repository.
+MIGRATION §1–§5 cover the v0.4.1 paths at length.
 
 ### From v0.3.0 to v0.4.0
 
@@ -322,19 +387,22 @@ ordinary command working, and the spatial verbs refuse by name rather than disap
 
 ```bash
 sudo apt remove ono        # or: sudo dnf remove ono — unregisters /usr/bin/ono from /etc/shells
-rm -rf ~/.config/ono ~/.local/state/ono
+rm -rf ~/.config/ono ~/.local/state/ono ~/.local/share/ono ~/.cache/ono
 ```
 
 For a hand-installed binary:
 
 ```bash
-rm ~/.local/bin/ono
-rm -rf ~/.config/ono ~/.local/state/ono
+rm ~/.local/bin/ono ~/.local/bin/kuang-compile
+rm -rf ~/.config/ono ~/.local/state/ono ~/.local/share/ono ~/.cache/ono
 ```
 
+`~/.local/share/ono` holds the temporal history, the change plans and the file recovery points:
+read `get recovery` before you delete a recovery point you might still want.
+
 If you had linked remote hosts or installed packages, `rm -rf ~/.config/ono` takes the pinned
-host keys, the publisher trust store and the capability policy with it — deliberate, but worth
-knowing before you type it.
+host keys, this machine's link identity, the authorized clients, the publisher trust store and
+the capability policy with it — deliberate, but worth knowing before you type it.
 
 No hooks, no litter, nothing left in a systemd unit somewhere.
 

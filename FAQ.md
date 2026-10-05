@@ -17,12 +17,11 @@ in a terminal for a week before you `chsh`.
 
 **Does everything `help` describes actually run?**
 
-Yes. In v0.4.0 `get command | count` says 188, `get command | where phase == "planned" | count`
-says 0, and every one of them answers with a real behaviour. What differs from command to
-command is *depth* — `trace container` knows only the image edge, packages come from dpkg/apt
-only, the wasm plugin tier does not exist. See
-[What Is Not Built Yet](What-Is-Not-Built-Yet) for the honest map, including the one acceptance
-case this release ships red.
+Yes. As of Ono 0.6.2 `get command | count` says 222, and every one of them answers with a real
+behaviour. What differs from command to command is *depth* — `trace container` knows only the
+image edge, `watch socket` polls — and a handful of known defects, each named with its issue. See
+[What Is Not Built Yet](What-Is-Not-Built-Yet) for the honest map. The release's own acceptance
+suite, 258 cases, is green.
 
 **What is all this `look` / `enter` / `map` business?**
 
@@ -44,13 +43,13 @@ Its own lifetime, and the record says so — `cpu_window` is beside it:
 
 ```text
 local://~ > get process | take 1 | select name cpu cpu_window | to json
-[{"name":"systemd","cpu":3.1010720034379844,"cpu_window":"191833340000000ns"}]
+[{"name":"systemd","cpu":0.5958256498305645,"cpu_window":"346158310000000ns"}]
 ```
 
-A CPU share is a rate, and one procfs read cannot produce an *instantaneous* one — so `get
-process` gives you the lifetime average and names the window rather than implying it is "now".
-For a rate over the last few seconds, `watch process` takes two samples and diffs them. (In
-v0.3 this field was simply `null`.)
+A CPU share is a rate, and one procfs read cannot produce an *instantaneous* one — so plain
+`get process` gives you the lifetime average and names its window. For the rate over a short
+window, ask for one: `get process --sample 500ms` reads the counters, waits half a second, and
+answers the share over exactly that interval. `watch process` does the same continuously.
 
 **Does `--user root` actually filter?**
 
@@ -59,7 +58,7 @@ It does now:
 ```text
 local://~ > get process --user root | count
 VALUE
-154
+157
 ```
 
 `--user`, `--group`, `--tree` on `get process`, the `find file` options, `get route
@@ -79,8 +78,17 @@ adds structure where the system already has it and stays out of the way everywhe
 
 **Can it read JSON from my program?**
 
-Yes, when you say so: `curl -s … | from json | where status == "open"`. Ono never guesses a
-schema out of somebody's stdout.
+Yes, when you say so: `curl -s … | from json | where status == "open"`.
+
+**Then how does `ps | where cpu > 5` work?**
+
+Through a declared adapter. For a set of well-known programs — `ps`, `df`, `ss`, `git log`,
+`journalctl`, `ip`, `lsblk` and more — an adapter states which invocations it understands,
+rewrites them into the program's machine-readable form where there is one, and decodes that into
+the same types a native provider produces. It is applied only when the next stage wants objects,
+`explain` shows the decision, and an invocation the adapter does not know is refused by name.
+Nothing is guessed out of a table. `raw <program>` switches it off. See
+[External Command Adapters](External-Command-Adapters).
 
 **Can I pipe objects into a normal program?**
 
@@ -116,6 +124,14 @@ prompt, they get the error; and `explain` shows the risk class and privilege bef
 runs. Every mutation answers with one row per target, and any `failed` row makes the exit
 status 1.
 
+For a change you want to read before it happens, `plan` it. `plan remove file …` changes nothing
+and shows what it would touch, what would protect it and what would stay irreversible; `apply`
+creates the recovery point immediately before the change, stops if the world moved since you
+read the plan, and checks the result against the world; `recover` plans the way back and names
+whatever newer state it would discard before it discards it. A ZFS or Btrfs snapshot or a copy
+in Ono's own store is the recovery point; a killed process or a served request is never
+recoverable, and the plan says so. See [Changing Things](Changing-Things).
+
 **Why do my errors repeat once per row?**
 
 Because an error in a predicate is reported per value, along with the identity of the value it
@@ -125,23 +141,32 @@ process exited while I was reading it" from failing the whole pipeline.
 **What is KUANG/11?**
 
 The extension runtime, named after the icebreaker in *Neuromancer*. Ono is the deck; KUANG/11 is
-what you load into it. The whole management lifecycle runs — `verify`, `inspect`, `find`,
-`install`, `load`, `grant`/`revoke capability`, `get audit`, `unload`, `set plugin --enabled`,
-`remove` — and a loaded package's commands are called as `package:command`. See
+what you load into it. A package runs as a WebAssembly component or as a confined process, is
+installed by name with a prompt in plain words, and contributes commands that join the registry.
+The whole lifecycle runs — `find`, `install`, `verify`, `inspect`, `load`,
+`get`/`set permission`, `grant`/`revoke capability`, `get audit`, `unload`, `remove`. See
 [Plugins KUANG 11](Plugins-KUANG-11).
 
 **Are the AI features real?**
 
-The tables are; the intelligence is not. `get assistant`, `get model` and `get finding` answer
-as typed, empty tables, and `ask assistant nobody "hello"` refuses with
-`no loaded assistant answers to `nobody``. No assistant or model provider ships with the shell.
+The plumbing is; no intelligence ships. The model broker is built: list the model programs or
+endpoints you want in `~/.config/ono/kuang/models.yaml` and `get model` shows them, with their
+data policy, and a plugin granted `model.infer` can ask one through the broker, which classifies
+and redacts what leaves the machine. No assistant exists yet: `get assistant` and `get finding`
+are typed, empty tables, and `ask assistant nobody "hello"` refuses with
+`no loaded assistant answers to `nobody``. Native assistance is the v0.10 specification, written
+and not built.
 The design rule is worth repeating anyway: no fake intelligence, and the shell never guesses
 destructive intent from vague text.
 
 **Where is my history?**
 
-`~/.local/state/ono/history.jsonl`, one JSON object per line, with the command, working
-directory, exit status, duration and session id. Ctrl-R searches it.
+Your *command* history is `~/.local/state/ono/history.jsonl`, one JSON object per line, with the
+command, working directory, exit status, duration and session id. Ctrl-R searches it.
+
+The *machine's* history is another thing: what Ono can say about the past is what something
+recorded, and the recorder that keeps it is off until you `start recorder`. See
+[Time and History](Time-and-History).
 
 **Why is the prompt a URL?**
 
