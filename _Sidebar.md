@@ -23,8 +23,13 @@
 - [Spatial Navigation](Spatial-Navigation)
 - [The Map](The-Map)
 
+### Time and change
+- [Time and History](Time-and-History)
+- [Changing Things](Changing-Things)
+
 ### Living in the shell
 - [Running Unix Programs](Running-Unix-Programs)
+- [External Command Adapters](External-Command-Adapters)
 - [Context and Navigation](Context-and-Navigation)
 - [Live Watching](Live-Watching)
 - [Trace and the Graph](Trace-and-the-Graph)

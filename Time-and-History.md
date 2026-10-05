@@ -1,0 +1,372 @@
+# Time and History
+
+v0.4 gave the session a place. v0.5 gives it an instant. The session now has two coordinates —
+*where* you are standing and *when* — and `at` moves the second without touching the first.
+
+```text
+Context {
+    space: local/compute
+    time:  2026-10-05T09:06:01+02:00
+}
+```
+
+Everything on this page follows from one rule, and it is worth reading twice before the
+commands:
+
+> **Ono reconstructs only what its evidence supports.** Where a source observed something, Ono can
+> say so and say who observed it. Where none did, the answer is *unknown* — not zero, not empty,
+> and not a plausible guess.
+
+That is why several things here refuse. A shell that answered every question about the past
+would be guessing at most of them, and a guess about what a machine was doing an hour ago is worse
+than a refusal, because you would act on it. This page describes the temporal layer as of
+Ono 0.6.2. The repository's own guide, `docs/guides/temporal.md`, goes deeper.
+
+| Command | What it does |
+|---|---|
+| `at <selector>`, `now` | move the session's instant; return to the present |
+| `--at <selector>` | ask one read-only command about an instant, without moving |
+| `present <program>` | run one program in the real present while you stand in the past |
+| `timeline` | the events over a window, as a typed stream |
+| `changes --since <selector>` | what differs between then and now |
+| `why event @e…` | the registered causal rules and evidence behind an event |
+| `find event '<predicate>'`, `inspect event @e…` | search events; read one in full |
+| `get/start/stop recorder` | the opt-in collector that turns observation into history |
+| `remove temporal-history` | destroy the retained history |
+
+## What Ono can know about the past
+
+Ono knows about the past exactly as far as something recorded it. Four things can have:
+
+- **the session** — what this shell did and what it watched while it ran. It exists without the
+  recorder and ends with the session (`temporal.session.max_events`);
+- **the recorder** — a bounded, opt-in, user-level collector, off until you turn it on;
+- **a provider that owns history** — journald for service events, a container engine's event
+  stream;
+- **a KUANG/11 package** — an external observability store, a snapshot manager, an audit log.
+
+Every observation carries three separate instants — when the source says it happened, when Ono
+saw it, when it reached the ledger — and a **strength**: `authoritative` (the source owns this
+fact), `asserted`, `derived`, `correlated`, `observational`. Nothing in the system can raise a
+strength.
+
+**Coverage** is what a source was *able* to observe over an interval, per capability. It is the
+difference between two answers that look alike and are not:
+
+- *unknown* — nothing was watching, so nothing can be said;
+- *absent* — something was watching, it would have seen this, and it did not.
+
+Ono says the second only where coverage supports it. A stretch nothing covered is a **gap**, and a
+gap is drawn wherever it falls, even with events on both sides of it.
+
+## `at` and `now`
+
+On a fresh installation nothing has been recorded, and the shell says so — before it moves you:
+
+```text
+local://~ > at -10m
+ono: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-10-05T06:38:24.39620563Z for host:PC12-Ubuntu
+  ono.session did not answer; ono.recorder did not answer (disabled)
+```
+
+`at` resolves first and moves second, so an unresolvable selector leaves the coordinate exactly
+where it was. Within the reach of what this session or the recorder saw, it moves:
+
+```text
+local://~ > at -20s
+@09:06:01 [PAST?]  -20s
+coverage uncertain — 4 gaps
+local://~ @09:06:01 [PAST?] >
+```
+
+The prompt carries the instant and a marker. `[PAST]` means the reconstruction for this place is
+supported; `[PAST?]` means it is materially partial, and what you read will say which parts are
+unknown. The marker is a word, so it survives a monochrome terminal and a pipe. `now` returns to
+the present, keeping the place if it still exists.
+
+`at` takes five forms: an RFC 3339 timestamp, a local date and time (`at 2026-10-05 12:17:00`), a
+local time today (`at 12:17`), a negative duration (`at -10m`), or an event reference
+(`at event @e255`). A time in the future is refused — historical context is somewhere Ono has
+been:
+
+```text
+local://~ > at 2030-01-01T00:00:00Z
+ono: Ono-Sendai-E1301 temporal.invalid_time `2030-01-01T00:00:00Z` is not a time this shell can resolve
+  that instant is in the future, and historical context is somewhere Ono has been
+local://~ > at event @e255
+@08:48:50 [PAST?]  event @e255
+coverage uncertain — 6 gaps
+```
+
+For a single question, every read-only command takes `--at` — the same engine, without moving the
+session. And where no source covers what you ask about, the answer is a refusal, never an empty
+table that would claim there was nothing:
+
+```text
+local://~ > get service --at -2m | take 2
+ono: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-10-05T07:04:42.827130297Z for host:PC12-Ubuntu
+  no source covers `service` at that instant, and an empty list would claim there were none (spec v0.5 §8.2, §9.6, §55.5); `now` returns to the present
+```
+
+The same holds for places: a directory you stand in today is not shown as yesterday's.
+
+```text
+local://~ @08:49:15 [PAST?] > get file c.txt
+ono: Ono-Sendai-E1310 temporal.unsupported_source historical filesystem structure is not supported here: nothing in this session's evidence carries `file` at 2026-10-05T06:49:15.418059567Z
+  a recorder checkpoint, a filesystem snapshot provider, audit or inotify evidence sufficient for reconstruction, or a KUANG/11 provider can carry it; current directory contents are not the past (spec v0.5 §14.5)
+```
+
+## The past is read-only
+
+While the coordinate is in the past, every mutation refuses — native commands, KUANG/11 tools and
+remote actions alike, at the one place every command passes through:
+
+```text
+local://~ @09:06:01 [PAST?] > restart service nonesuch
+ono: Ono-Sendai-E1304 temporal.read_only `restart service` changes the system, and the session is in the past
+  `now` returns to the present, where mutations run
+```
+
+An external program is refused too, with `temporal.present_only`: Ono does not know what it would
+do, and it would run against the machine as it is now, which is not the machine you are looking
+at. The escape is explicit, and says what it did:
+
+```text
+local://~ @09:06:01 [PAST?] > git --version
+ono: Ono-Sendai-E1305 temporal.present_only `git` runs against the live system, and the session is in the past
+  `present <command>` runs it in the present without leaving historical context
+local://~ @09:06:01 [PAST?] > present git --version
+git version 2.53.0
+TARGET                          OPERATION             STATUS   CHANGED  DURATION
+{command: git --version, co...  ono.temporal.present  success  false         1ms
+```
+
+A *plan* made in the past is refused the same way (`change.historical_context_read_only`): a
+change is resolved against the world it would change. Pure Ono transforms over reconstructed
+values keep working normally.
+
+## The recorder
+
+Persistent recording is **off by default**, by contract: a shell that keeps history without being
+asked is surveillance. A fresh installation says so:
+
+```text
+local://~ > get recorder
+recorder stopped   stopped
+  recording            disabled
+  store                none — session only
+  retention            1d 00h / 512.00 MiB
+  events               0
+  sources              ono.session
+  dropped              0
+```
+
+`start recorder` turns it on for the session you are in; to record in every session, put
+`set config temporal.recording.enabled = true` in `~/.config/ono/config.ono`. The recorder runs
+inside the shell, with your privileges — no daemon, no setuid, no sudo — and observes while a
+shell runs; the time between shells is a gap, and drawn as one.
+
+```text
+local://~ > start recorder
+recorder running   healthy
+  recording            enabled
+  since                08:48:30
+  store                /home/william/.cache/wiki-work/a1/data/ono/temporal/ledge
+  retention            1d 00h / 512.00 MiB
+  events               2
+  size                 184.00 KiB
+  retained             08:48:30 - 08:48:30
+  sources              ono.session
+  dropped              0
+```
+
+Read the `sources` line before you rely on it. In 0.6.2 the recorder lists one source,
+`ono.session`: what it retains is Ono's own actions, plans and coverage markers. Process, service
+and file state are not collected into it, so `get process --at -2s` still answers
+`temporal.not_recorded` with the recorder running, and `changes --since` has no object changes to
+report. The refusal is the honest answer; the narrow source is a limit of this build, listed in
+[What Is Not Built Yet](What-Is-Not-Built-Yet).
+
+The store is `~/.local/share/ono/temporal/ledger.sqlite3` (the table cuts the path at its column
+width), directory `0700` and database `0600`, created that way before SQLite opens it. It is
+bounded by age and size — 24 hours or 512 MiB, whichever removes data first
+(`temporal.retention.max_age`, `temporal.retention.max_size`).
+
+It keeps provider events, the checkpoints reconstruction needs, relation changes, Ono's own action
+events, coverage markers and landmark transitions. It does **not** keep, by default: command
+output, file contents, environment dumps, secrets, packet payloads, or process command lines —
+those only with `temporal.record.process_argv`, which is off and documented as a privacy decision.
+A command carrying something secret-shaped is redacted before it is written.
+
+`stop recorder` flushes and stops; stopping one that is not running is
+`temporal.recorder_not_running`. `remove temporal-history` destroys the whole local ledger — never
+single events, because selective editing would destroy the evidence's integrity — under the
+ordinary confirmation rule:
+
+```text
+local://~ > remove temporal-history
+ono: Ono-Sendai-E0701 safety.confirmation_required `remove temporal-history` destroys the retained local history
+  `remove temporal-history --confirm` (v0.5 §30.8); `--dry-run` says what it would destroy
+```
+
+## Timeline
+
+`timeline` is the chronological projection, and its value is a stream of
+`ono.temporal-event/1` — so `where`, `take` and `group` are ordinary stages over it, and the
+rendering is only a presentation:
+
+```text
+local://~ > timeline --since 30m --kind action.completed
+08:36:35      ---- coverage gap: recorder offline 29m 51s ----
+09:06:26
+…
+08:48:50.649                         ono.file.copy completed  [ono]  @e255b
+08:48:50.651                         ono.file.remove completed  [ono]  @e4470
+08:49:14.407                         ono.file.copy completed  [ono]  @ed2741
+08:49:50.984  copy /home/william/.c… ono.plan.action.completed  [ono]  @e2bbc
+08:49:50.984                         ono.plan.verified  [ono]  @e31dc
+…
+ window: 08:36 - 09:06  evidence: ono, ono   coverage: uncertain   5 gaps
+```
+
+The last line is the renderer's, never the data's: which interval the rows are a statement about,
+what was watching, and how many gaps there are. A reader who sees rows and no interval has been
+told the rows are everything. Each row ends in a reference — `@e255b` — that works in
+`inspect event`, `at event` and `why event`. It is minted long enough to name one event in the
+whole store.
+
+Without options, `timeline` covers `temporal.timeline.default_window` (30 minutes) around where you
+stand; `--all` widens the scope, `--until` closes the window, `--plan <id>` shows one change plan's
+own events, and `--view` opens the full-screen timeline at a terminal (the plain one anywhere
+else).
+
+## Finding and reading events
+
+`find event` searches when you do not know *when* something happened. The predicate is an
+ordinary Ono expression, with two functions made for it: `age(t)` is how long ago an instant
+was, and `between(t, from, to)` asks whether it falls in a window.
+
+```text
+local://~ > find event 'kind == "action.completed" and between(observed_at, now() - 1h, now())' | take 2
+OBSERVED_AT                 EVENT_ID                   KIND              SUBJECT
+2026-10-05 08:48:50 +02:00  e255bc187ef1b3568ad3e3f3e  action.completed  null
+2026-10-05 08:48:50 +02:00  e4470215f45bad48684af0587  action.completed  null
+local://~ > get process | where age(started) < 1h | select pid name started | take 3
+   PID  NAME                     STARTED
+883172  kworker/2:0-cgroup_free  2026-10-05 08:09:18 +02:00
+884202  kworker/4:1-cgroup_free  2026-10-05 08:14:25 +02:00
+886072  kworker/7:1-events       2026-10-05 08:20:09 +02:00
+```
+
+`inspect event @e255 | to json` is the whole record — its three instants, its source, its scope,
+the evidence and causal parents it carries, and for an Ono action the action id, the actor, the
+command and the authorization:
+
+```text
+local://~ > inspect event @e255 | to json
+[{"event_id":"e255bc187ef1b3568ad3e3f3e","reference":"e255","source":"ono.session","kind":"action.completed","subtype":null,"scope":"host:PC12-Ubuntu","subject":null,"related":[],"source_time":"2026-10-05T06:48:50.649109481Z","observed_at":"2026-10-05T06:48:50.649109481Z","ingested_at":"2026-10-05T06:48:50.649109481Z",…,"payload":{"action_id":"a400592d71317b44f","actor":"uid:1000","session_id":"sdc4d018db8f62a3a02ef4","command":"copy file source=a.txt destination=b.txt","operation":"ono.file.copy","authorization":"allowed","result":"succeeded","external_transaction":null},…}]
+```
+
+## Changes
+
+`changes --since <selector>` compares then with now and classifies what differs — added, removed,
+changed, with per-field certainty. `--since` is required, because a comparison needs two ends and
+defaulting one would make the answer depend on a figure nobody named:
+
+```text
+local://~ > changes
+ono: Ono-Sendai-E0201 type.mismatch `changes` needs `--since`, the instant to compare against
+  `changes --since 10m` or `changes --since 12:00` (v0.5 §13.1)
+```
+
+Where one side has no evidence, a field says `unknown` and the coverage beside it. A `--since`
+older than what the store ever retained is meant to be refused with `temporal.not_recorded`, and
+one past the retention horizon with `temporal.out_of_retention`, naming the earliest instant still
+held. **In 0.6.2 that refusal is missing when the recorder is off:** `changes --since 3d` on a
+fresh shell answers an empty success, exit 0, which reads as "nothing changed" over an interval
+nothing watched. Until that is fixed, read an empty `changes` as *unknown* unless `get recorder`
+shows a store that covers the window. See [What Is Not Built Yet](What-Is-Not-Built-Yet).
+
+The change section `look --changes` prints follows the rule from the other direction: it says
+`empty` only where coverage of the window is complete. A shell whose only source is its own
+session cannot prove that nothing happened, so it says so:
+
+```text
+local://~ > look --changes
+SYSTEM / PC12-Ubuntu   local
+…
+ changed
+   unknown
+```
+
+## `why`, and what Ono refuses to claim
+
+This is where a systems tool is most tempted to lie. Ono keeps four relationships apart:
+
+- **`caused_by`** — a registered rule found evidence of a direct causal link: an Ono action that
+  became a systemd job, a job result naming the unit transition it produced, a kernel-sourced
+  parent and child;
+- **`triggered_by`** — A started a mechanism that led to B through steps the source names;
+- **`correlated_with`** — a registered correlation rule found an association, and no more;
+- **`preceded_by`** — A happened before B. Nothing else.
+
+**Temporal proximity never produces a causal edge.** A configuration file changed nine seconds
+before a service failed is a correlation, and it stays one however plausible it looks. The rules
+are data — `docs/contracts/temporal/causality.yaml` lists all ten with the evidence each requires
+— so you can audit what Ono is willing to claim before it claims it.
+
+When the evidence does not reach a cause, `why` says so, and that is a successful answer that
+exits 0:
+
+```text
+local://~ > why event @e255
+the session action.completed
+at 08:48:50.649
+
+cause
+  unknown
+
+coverage
+  uncertain
+```
+
+An AI assistant may one day read all of this and offer a hypothesis; a hypothesis is a typed
+inference with its model, inputs and confidence, and it can never become a causal edge.
+
+## Remote hosts and plugins
+
+A linked host may offer current snapshots only, live events, real history, or nothing temporal at
+all, and the negotiation says which. Two hosts' events are ordered only where evidence orders
+them — a shared sequence, a request and its response, a known causal link — and a clock offset
+above `temporal.remote.clock_uncertainty_warn` is shown as uncertainty, never smoothed away.
+
+Temporal access for a KUANG/11 package is capability-controlled, and current access does not
+imply historical access: `temporal.read.history`, `temporal.read.evidence`,
+`temporal.contribute.events`, `temporal.contribute.causality` and `temporal.recorder.manage` are
+separate grants. A package's causal claims are capped at `asserted`.
+
+## Errors
+
+The family is E1301–E1314. v0.5's specification numbers it E1101–E1114, a block already spent;
+the names are kept exactly, so match on names (ADR-0610).
+
+| Code | Name | When you meet it | What to do |
+|---|---|---|---|
+| E1301 | `temporal.invalid_time` | a future instant, an unparseable selector, a reference no retained event has | `timeline` shows valid references |
+| E1302 | `temporal.not_recorded` | nothing covered that time and scope; the message lists what each source reaches | `start recorder` begins retaining history — it does not create history nobody observed |
+| E1303 | `temporal.out_of_retention` | it was recorded, and retention removed it | the message names the earliest instant still held |
+| E1304 | `temporal.read_only` | a mutation in the past | `now` |
+| E1305 | `temporal.present_only` | an external program in the past | `present <program>`, or `now` |
+| E1306 | `temporal.ambiguous_event` | a query matched several equally valid events | a longer reference |
+| E1307 | `temporal.store_unavailable` | the store cannot be opened | `get recorder` says why |
+| E1308 | `temporal.store_corrupt` | the ledger failed its integrity check; the interval becomes a gap and the rest of the shell keeps working | `get recorder`; `remove temporal-history --confirm` as a last resort |
+| E1309 | `temporal.permission_denied` | history exists and this session may not read it | |
+| E1310 | `temporal.unsupported_source` | no source can reconstruct that kind of thing — past directory contents, for one | a snapshot provider or a package that carries it |
+| E1311 | `temporal.coverage_gap` | the question needs an interval with a material gap in it | a narrower window |
+| E1312 | `temporal.clock_uncertain` | a strict order between hosts the evidence cannot establish | |
+| E1313 | `temporal.recorder_not_running` | `stop recorder` with nothing running | |
+| E1314 | `temporal.recorder_already_running` | declared for a second `start`; in 0.6.2 a second `start recorder` reports the running recorder instead | |
+
+---
+
+Next: [Changing Things](Changing-Things).
