@@ -21,24 +21,27 @@ map COMPUTE  L3  30 nodes  partial
 
   COMPUTE
   ├─ processes
-  │  ├─ + 567 more in processes
-  │  ├─ avahi-daemon (pid 4694)  sleeping
-  │  ├─ accounts-daemon  sleeping
-  │  ├─ bash (pid 8063)  sleeping
-  │  ├─ rustc  sleeping  ◆ high cpu recently changed
-  │  └─ bash (pid 2442372)  sleeping  ◆ recently changed
+  │  ├─ systemd  sleeping
+  │  ├─ + 115 more in processes
+  │  ├─ cpuhp/0  sleeping
+  │  ├─ cpuhp/1  sleeping
+  …
+  │  ├─ chronyd (pid 1275)  sleeping
+  │  └─ chronyd (pid 1285)  sleeping
   ├─ services
-  │  ├─ + 591 more in services
-  │  ├─ alsa-restore.service  inactive
-  │  ├─ -.mount  active
-  │  └─ apparmor.service  active
+  │  ├─ + 116 more in services
+  │  ├─ blockdev@dev-loop2.target  inactive
+  │  ├─ apport-autoreport.timer  inactive
+  │  ├─ basic.target  active
+…
 ```
 
 The header line is the contract in five words: what is centred, the zoom level, how many nodes
-were drawn, and whether that is the whole story. `partial` means it is not — and the `+ 567
+were drawn, and whether that is the whole story. `partial` means it is not — and the `+ 115
 more in processes` rows say exactly where the rest went.
 
-`◆` marks a landmark, with its reasons spelled out. Nothing on that line is decoration.
+A `◆` marks a landmark, with its reasons spelled out (`◆ high cpu recently changed`). Nothing on
+that line is decoration.
 
 ## Zoom and clustering
 
@@ -64,22 +67,23 @@ map SYSTEM  L1  7 nodes  bounded
   ├─ IDENTITY
   └─ DEVICES
 
-  239 more not drawn (239 aggregated)
+  232 more not drawn (232 aggregated)
 ```
 
 A place finer than the level you asked for is drawn as its canonical ancestor at that level —
 it is not dropped.
 
-When there is more than the budget allows, the map **clusters rather than truncating
+When there is more than the budget allows, the map **clusters, and never truncates
 arbitrarily**, and it counts what it did:
 
 ```text
-'hidden': {'count': 1400, 'clustered': 1384, 'aggregated': 0}
+local://~ > map --json | from json | select hidden | to json
+[{"hidden":{"count":209,"clustered":209,"aggregated":0}}]
 ```
 
 `spatial.map.node_budget` (100 by default) is the line. Above it the map clusters; where even
 clustering would not fit honestly, it refuses with `Ono-Sendai-E1013 spatial.map_too_large`
-rather than drawing something misleading. Narrow the scope, lower the zoom, or raise the
+and draws nothing misleading. Narrow the scope, lower the zoom, or raise the
 budget.
 
 `map --expand <cluster>` draws a cluster's members instead of the cluster. It is a **view
@@ -101,7 +105,7 @@ Two rules worth internalising, because they are what make the map safe to reason
 **Filtering removes edges; it never creates one.** `--relations` cannot make two nodes adjacent
 that were not.
 
-**`--type` narrows the bounded map rather than re-selecting what fills it.** The answer is
+**`--type` narrows the bounded map; it never re-selects what fills it.** The answer is
 always a subset of the same map you would have got without it, and whatever it removed is
 counted in `hidden`. So `map --type process` is not "the process map" — it is "this map, minus
 what is not a process", which is a different and more honest thing.
@@ -112,6 +116,7 @@ A bounded graph document that depends on no terminal at all:
 
 ```text
 local://~ > map --json | from json | select zoom_level completeness | to json
+[{"zoom_level":3,"completeness":"bounded"}]
 ```
 
 The envelope carries `map_id`, `center`, `focus`, `scope`, `zoom_level`, `nodes`, `edges`,
@@ -165,8 +170,9 @@ value after it is something that moved.
 
 Two honesty rules apply, the same ones [Live Watching](Live-Watching) describes:
 
-- **Motion always means real change**, never decoration. `spatial.reduced_motion` suppresses the
-  animation between frames without changing what is shown.
+- **Motion always means real change**, never decoration. The setting `spatial.reduced_motion` is
+  meant to suppress the animation between frames; in this build it has no effect yet
+  (issue #210).
 - **Polling is explicit.** Where a source announces its own changes the map subscribes and says
   `event_driven`; where it does not, it re-reads every `spatial.live.interval` (500 ms) and says
   `polled`. It never claims the kernel told it something the kernel did not.
@@ -180,9 +186,9 @@ This host beside the hosts this session holds links to:
 
 ```text
 local://~ > link host testbox --transport local
-linked testbox (local): job link host host-key process signal file dir user group env …
+linked testbox (local): job link host host-key client-key process signal file dir user group env …
 local://~ > map links
-map SYSTEM  L0  1 nodes  complete
+map SYSTEM  L0  2 nodes  complete
 
   SYSTEM
 
@@ -197,6 +203,14 @@ map SYSTEM  L0  1 nodes  complete
 holds — it opens nothing to find out, because discovery does not cross a link unless you ask
 (`spatial.remote_search = explicit`). See [Remote Links](Remote-Links).
 
+## A map of the past
+
+`map` answers at the session's time coordinate like every other spatial command. After
+`at -10m`, the map is the topology that was reconstructable ten minutes ago: an exit that only
+exists today is absent, a relation added since is not drawn, and a stretch nothing observed is
+drawn as a gap. In a live map, `Space` pauses the view's cursor and `[` / `]` step through
+significant events while the machine keeps running. See [Time and History](Time-and-History).
+
 ## Packages can extend the geography
 
 A KUANG/11 package may assert relationship edges, and they stay out of the map until the
@@ -207,8 +221,19 @@ asserts edges; it never creates a place (ADR-0194). See [Plugins (KUANG/11)](Plu
 ## What is rough
 
 - `map --type <t>` from inside a domain labels the header and root node with the raw spatial id
-  (`map ono:stable:5b2835…  L3  13 nodes`) instead of the place's name, where the unfiltered
-  `map` from the same place says `map COMPUTE`. Cosmetic; the graph itself is right.
+  (`map ono:stable:5b2835170ab375fb99a600fda3d72d1b  L3  14 nodes  partial`), where the
+  unfiltered `map` from the same place says `map COMPUTE`. Cosmetic; the graph itself is right.
+- Landmarks and clustering are thinner than the specification (issue #209): the high-memory
+  and restart-loop landmarks cannot fire, the four network landmarks (interface down, route
+  change, high traffic, new peer) have no word yet, clusters form only by canonical collection,
+  and a redirected `map` honours `COLUMNS` where every other view assumes 80.
+- The full-screen view's `/` searches only what is drawn and does not reach `find place`, and
+  completion asks no provider, so `enter <TAB>` in an unvisited collection offers no members
+  (issue #212).
+- `map links` draws one hop, shows no latency and no "last seen", does not recognise a
+  connection whose far end is a linked host, and shows a machine held by two links twice
+  (issue #213).
+- `spatial.reduced_motion` changes nothing yet (issue #210).
 - The full-screen view is proven by the PTY acceptance cases rather than described here in
   detail — if you want to know exactly what is asserted, `docker/acceptance/cases/107-spatial-interactive.case`
   and `108-spatial-live.case` are readable.

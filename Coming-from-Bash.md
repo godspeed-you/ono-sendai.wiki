@@ -77,11 +77,11 @@ so the objects survive the round trip:
 ```text
 local://~ > let n = get process | count
 local://~ > echo $n
-381
+264
 local://~ > let hot = get process | where pid == 1
 local://~ > $hot | select pid name
 PID  NAME
-1    systemd
+  1  systemd
 ```
 
 Nothing was printed when `let` ran; the pipeline's stream became the binding. Parentheses
@@ -106,21 +106,24 @@ Both exist, and both resolve before native commands and `PATH`:
 local://~ > alias ll = get dir --all
 local://~ > ll | count
 VALUE
-68
+2
 local://~ > fn double(n: Int) { ($n * 2) }
 local://~ > double 4
 VALUE
 8
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > top | select pid name
-PID   NAME
-8233  claude
+   PID  NAME
+855671  2.1.286
 ```
 
 Two things differ from bash. A function is called *as a command* — `double 4`, not
-`double(4)`; `now()` is the only call an expression accepts. And an untyped parameter arrives
-as a word, so `fn double(n) { ($n * 2) }` fails with `cannot multiply string and int` — type
-the parameter (`n: Int`) when you mean a number. See [Scripting](Scripting).
+`double(4)`; the calls an expression accepts are the three built-ins `now()`, `age(t)` (how
+long ago an instant was) and `between(t, from, to)`. And an untyped parameter arrives as a
+word, so `fn double(n) { ($n * 2) }` fails with `type.mismatch cannot multiply string and
+int` — type the parameter (`n: Int`) when you mean a number. One more limit, for now: a
+function can start a pipeline and end one, and it cannot sit between two stages
+(`get process | mine` refuses with E0201). See [Scripting](Scripting).
 
 ### `<` and `>` mean two things, and the shell knows which
 
@@ -141,7 +144,8 @@ idea that makes the rest of the syntax stay simple.
 
 ```text
 local://~ > nonesuch | cat
-ono: Ono-Sendai-E0101 command not found: nonesuch
+ono: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
+  no keyword, native command or executable on PATH answers to this name
 ```
 
 Bash runs `cat`, produces empty output, and exits 0 — so a typo in stage one silently succeeds.
@@ -157,7 +161,24 @@ get process | to json | jq '.[0].name'
 get process | select pid name | to csv > procs.csv
 ```
 
-And in the other direction you say when text becomes structure:
+In the other direction, the familiar tools come to you. When a typed stage follows `ps`, `df`,
+`ss`, `ip`, `lsblk`, `findmnt`, `journalctl`, `systemctl`, `git log` and a handful of others —
+or when they print straight to the terminal — a declared adapter runs them in their
+machine-readable form and the shell gets records:
+
+```text
+local://~ > ps aux | sort memory desc | take 3 | select pid name memory
+   PID  NAME                MEMORY
+  2329  gnome-shell     350.35 MiB
+  3595  claude-desktop  346.22 MiB
+855671  2.1.286         339.75 MiB
+```
+
+At the terminal, `ps aux` therefore draws an Ono table. Followed by `grep`, or redirected into a
+file, it writes exactly the text you know, and `raw ps aux` gives you that text anywhere.
+`explain ps aux | count` names the adapter.
+[External Command Adapters](External-Command-Adapters) lists them. For any other program you
+say when text becomes structure:
 
 ```text
 curl -s https://example.com/api | from json | where status == "open"
@@ -167,7 +188,7 @@ curl -s https://example.com/api | from json | where status == "open"
 
 | You would type | Ono |
 |---|---|
-| `ps aux` | `get process` |
+| `ps aux` | `get process` — or `ps aux` itself, which turns typed before a typed stage |
 | `ps aux \| grep nginx` | `get process \| where name ~= /nginx/` |
 | `ps aux --sort=-rss \| head -10` | `get process \| sort memory desc \| take 10` |
 | `pgrep -u root \| wc -l` | `get process \| where user.name == "root" \| count` |
@@ -190,7 +211,7 @@ curl -s https://example.com/api | from json | where status == "open"
 | `chmod 600 f` | `set file f --mode 0600` |
 | `tail -f app.log` | `tail file app.log` |
 | `mount` | `get mount` |
-| `df -h` | `get filesystem` |
+| `df -h` | `get filesystem`, or `df \| where available < 10GiB` |
 | `id` / `getent passwd` | `get user` |
 | `lsblk` | `get device --kind block` |
 | `journalctl -p err` | `get log --level error` |
@@ -207,10 +228,15 @@ curl -s https://example.com/api | from json | where status == "open"
 | `type ls` | `resolve command ls` |
 | `look` (util-linux) | `exec:look` — the bare name is Ono's |
 | wondering what is on port 8080 | `find place --where local.port == 8080` |
-| `ss -ltnp` then `lsof` then `ps` to trace one connection | `follow socket :8080`, `follow parent` |
+| `ss -ltnp` then `lsof` then `ps` to trace one connection | `find place --where local.port == 8080 \| take 1 \| enter`, then `follow process` |
+| `apt update` | `get package-source \| refresh package-source` (`--dry-run` shows the command it would run) |
+| `snapper create` / `zfs snapshot` before a risky change | `plan <the change>`, then `protect` — Ono takes the snapshot the plan calls for |
+| `snapper undochange` / `zfs rollback` | `recover <plan>`, then `apply` the recovery plan |
 
 Every command in that table runs in this build. `cat`, `cp` and `rm` still work too; they are
-just text.
+just text. The last two rows are the change workflow, explained in
+[Changing Things](Changing-Things); `follow process` answers for listeners whose owner you may
+inspect, and a root-owned one says `permission denied` on the exit.
 
 ## The three name collisions
 

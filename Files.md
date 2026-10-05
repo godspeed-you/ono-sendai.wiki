@@ -27,7 +27,7 @@ acts, and a bulk deletion over the configured threshold refuses until you confir
 ```text
 local://~ > get file /etc/hostname
 NAME      KIND  SIZE  MODIFIED                    OWNER
-hostname  file  12 B  2026-08-18 11:00:30 +02:00  ono.user/1 {uid: 0}
+hostname  file  12 B  2026-08-18 11:00:30 +02:00  root
 
 local://~ > get file /etc/hostname | select path kind size mode
 PATH           KIND  SIZE  MODE
@@ -42,7 +42,7 @@ The schema `ono.file/1`:
 | `name` | `string` | final component |
 | `kind` | `enum` | `file dir symlink socket fifo device other` |
 | `size` | `bytesize?` | apparent size |
-| `owner` / `group` | `ref<…>` | numeric id survives when the name will not resolve |
+| `owner` / `group` | `ref<…>` | the table shows the name; the numeric id survives when the name will not resolve |
 | `mode` | `string` | `0644` |
 | `modified` / `accessed` / `created` | `timestamp?` | `created` is null where the filesystem does not record it |
 | `inode` | `int?` | |
@@ -50,7 +50,7 @@ The schema `ono.file/1`:
 | `target` | `path?` | the symlink target, null for everything else |
 
 Identity is `(device, inode)`, not the path — hard links share an inode, and that is a fact
-about the world rather than an inconvenience.
+about the world, and no inconvenience.
 
 Options: `--recursive` and `--follow-symlinks`.
 
@@ -62,7 +62,7 @@ Directories you cannot read report per-entry errors on the error channel and the
 going, which is exactly what you want:
 
 ```text
-ono: Ono-Sendai-E0302 /etc/credstore: Permission denied
+ono: Ono-Sendai-E0302 io.permission_denied /etc/credstore: Permission denied
 ```
 
 ## `get dir` — the entries
@@ -70,9 +70,9 @@ ono: Ono-Sendai-E0302 /etc/credstore: Permission denied
 ```text
 local://~ > get dir /etc | take 3
 NAME          KIND         SIZE  MODIFIED                    OWNER
-tmpfiles.d    dir      4.00 KiB  2026-04-23 03:17:50 +02:00  ono.user/1 {uid: 0}
-printcap      symlink      18 B  2026-08-18 11:04:43 +02:00  ono.user/1 {uid: 0}
-e2scrub.conf  file        685 B  2026-02-13 13:17:00 +01:00  ono.user/1 {uid: 0}
+tmpfiles.d    dir      4.00 KiB  2026-04-23 03:17:50 +02:00  root
+printcap      symlink      18 B  2026-08-18 11:04:43 +02:00  root
+e2scrub.conf  file        685 B  2026-02-13 13:17:00 +01:00  root
 ```
 
 `--all` includes dotfiles, `--recursive` descends. With no path it lists the current filesystem
@@ -95,8 +95,8 @@ closing it is listed, nothing beneath it (ADR-0120):
 ```text
 local://~/tree > find file . --name "*.md" | select path
 PATH
-./link.md
 ./a.md
+./link.md
 ./sub/c.md
 ./sub/deep/d.md
 
@@ -135,7 +135,12 @@ PIPELINE
    provider     linux.fs
 ```
 
+The rest of that `explain` output carries a `MUTATION` block naming the risk (`destructive`).
 Word-mode expansion for external programs (`echo *.md`) is unchanged.
+
+The external `find` is untouched by all this — it is findutils, and with a typed stage after it
+(`find . -name "*.md" | select path size`) its adapter hands over `ono.file/1` records. See
+[External Command Adapters](External-Command-Adapters).
 
 ## Standing in a directory
 
@@ -169,11 +174,11 @@ to, and appends on request:
 ```text
 local://~/tree > let s = "hello"; $s | write file out.txt
 TARGET               OPERATION       STATUS   CHANGED  DURATION
-ono.file/1[out.txt]  ono.file.write  success  true        193us
+ono.file/1[out.txt]  ono.file.write  success  true        270us
 
 local://~/tree > let s = "again"; $s | write file out.txt
 TARGET               OPERATION       STATUS  CHANGED  DURATION
-ono.file/1[out.txt]  ono.file.write  failed  false       167us
+ono.file/1[out.txt]  ono.file.write  failed  false       229us
 
 local://~/tree > let s = "again"; $s | write file out.txt --overwrite | select status changed
 STATUS   CHANGED
@@ -199,9 +204,9 @@ the exit status 1:
 ```text
 local://~/tree > copy file a.md copy.md; move file copy.md moved.md
 TARGET            OPERATION      STATUS   CHANGED  DURATION
-ono.file/1[a.md]  ono.file.copy  success  true        127us
+ono.file/1[a.md]  ono.file.copy  success  true        248us
 TARGET               OPERATION      STATUS   CHANGED  DURATION
-ono.file/1[copy.md]  ono.file.move  success  true         51us
+ono.file/1[copy.md]  ono.file.move  success  true        118us
 
 local://~/tree > set file moved.md --mode 0600 | select status changed
 STATUS   CHANGED
@@ -209,12 +214,12 @@ success  true
 
 local://~/tree > remove file *.tmp
 TARGET             OPERATION        STATUS   CHANGED  DURATION
-ono.file/1[a.tmp]  ono.file.remove  success  true        131us
-ono.file/1[b.tmp]  ono.file.remove  success  true        131us
+ono.file/1[a.tmp]  ono.file.remove  success  true        213us
+ono.file/1[b.tmp]  ono.file.remove  success  true        213us
 
 local://~/tree > remove file nope.txt
 TARGET                OPERATION        STATUS  CHANGED  DURATION
-ono.file/1[nope.txt]  ono.file.remove  failed  false        82us
+ono.file/1[nope.txt]  ono.file.remove  failed  false       185us
 ```
 
 `set file` changes `--mode` (four octal digits), `--owner` and `--group`, with `--recursive`
@@ -227,12 +232,62 @@ first — in a script that means it refuses until you write `--confirm`:
 
 ```text
 local://~/tree > set config safety.confirm.bulk_threshold = 1; remove file a.md b.txt
-ono: Ono-Sendai-E0701 `remove file` would act on 2 objects, which is more than the bulk threshold of 1
+ono: Ono-Sendai-E0701 safety.confirmation_required `remove file` would act on 2 objects, which is more than the bulk threshold of 1
   nothing was changed. Write `--confirm` to act on all 2 (spec §17.4), or narrow the selection
 ```
 
 The threshold defaults to 100 (`safety.confirm.bulk_threshold`, see
 [Configuration](Configuration)).
+
+## A change you can take back
+
+Put `plan` in front of a `remove file`, `write file`, `copy file … --overwrite`, `move file` or
+`set file` and Ono reads the targets, decides how the change can be protected, and stops:
+
+```text
+local://~/tree > plan remove file app.log
+PLAN / 4b6b  rev 1  sealed
+
+intent
+  remove file app.log
+
+targets
+  /home/william/.cache/wiki-work/a2/tree/ft/app.log
+
+planned
+   1  − remove file app.log  /home/william/.cache/wiki-work/a2/tree/ft/app.log
+   2    copy /home/william/.cache/wiki-work/a2/tree/ft/app.log into the Ono r...
+
+impact
+  direct        /home/william/.cache/wiki-work/a2/tree/ft/app.log
+  unknown       ? its `openers`
+
+protection
+  PROTECTED ↔  byte-consistent
+
+  by domain
+    filesystem-persistent  preserve-exact    PROTECTED      ↔
+…
+verification
+  file /home/william/.cache/wiki-work/a2/tree/ft/app.log exists == false
+
+approval
+  none required
+
+PLAN NOT EXECUTED
+```
+
+Step 2 is the protection: before the file goes, `apply` copies it byte for byte into Ono's
+recovery store (the `ono.recovery.file-copy` provider), so the removal is PROTECTED. Afterwards,
+`get recovery` lists the copies that exist, `inspect recovery <id>` says what one holds and what
+restoring it would need, `recover <plan>` plans the way back, and `remove recovery <id>`
+releases a copy you no longer want. `plan write file …` gets the same protection for the
+content it would replace. The whole cycle — plan, protect, apply, verify, recover — is in
+[Changing Things](Changing-Things).
+
+One rough edge (issue #144): the file-copy provider is registered only when the recovery store
+can be opened. A session whose store is unusable plans file changes as unprotected without
+naming the store as the reason.
 
 ## Following, watching, tracing
 
@@ -261,16 +316,20 @@ picked up at its new inode; a file that shrinks is read again from its start.
 know which you got:
 
 ```text
-local://~ > watch file /tmp/app.log | take 1 | select source | to json
+local://~/tree > watch file app.log | take 1 | select source | to json
 [{"source":"subscription"}]
-``` `trace file` shows which processes hold a file open, from
-`/proc/<pid>/fd`:
+```
+
+`trace file` shows which processes hold a file open, from `/proc/<pid>/fd`:
 
 ```text
 local://~ > trace file /dev/null
 /dev/null
-+-- holder -> process/5843 dbus-daemon
-|   +-- parent -> process/5821 systemd
++-- holder -> process/2079 dbus-daemon
+|   +-- parent -> process/2057 systemd
+|   |   +-- child -> process/2079 dbus-daemon (already shown)
+|   |   +-- child -> process/2080 pipewire
+…
 ```
 
 A file nobody holds traces to a graph with one node and no edges — the graph never invents an

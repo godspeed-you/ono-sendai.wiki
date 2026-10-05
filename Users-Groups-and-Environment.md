@@ -47,8 +47,12 @@ file owned by `1004` on a box whose LDAP is down.
 The provider is NSS, and it says so:
 
 ```text
-"provenance": {"provider": "linux.nss", "source": "getpwnam(3) / getpwuid(3)", …}
+local://~ > get user root | inspect | select provenance | to json
+[{"provenance":{"provider":"linux.nss","observed":"2026-10-05T06:59:35.855825148Z","source":"getpwnam(3) / getpwuid(3)","link":"local","schema":"ono.user/1","confidence":null}}]
 ```
+
+Wherever another record points at a user — a process's `user`, a file's `owner` — the table
+shows the name (`root`), and the whole `ono.user/1` travels underneath.
 
 ## Groups
 
@@ -60,9 +64,10 @@ GID  NAME    MEMBERS
   2  bin     []
 
 local://~ > get group root
-local://~ > get group | where "you" in members | select name members
-NAME  MEMBERS
-adm   [syslog, you, deploy]
+local://~ > get group | where "william" in members | select name members | take 2
+NAME   MEMBERS
+adm    [syslog, william, mars-default]
+cdrom  [william]
 ```
 
 `ono.group/1` is `gid`, `name`, `members`. Note that `members` holds the *supplementary*
@@ -72,10 +77,10 @@ as `getent group` shows it.
 ## Environment
 
 ```text
-local://~ > get env | take 3
-NAME       VALUE                      EXPORTED
-AI_AGENT   claude-code                true
-CLAUDECODE 1                          true
+local://~ > get env | take 2
+NAME        VALUE                      EXPORTED
+AI_AGENT    claude-code_2-1-286_agent  true
+CLAUDECODE  1                          true
 
 local://~ > get env PATH
 local://~ > get env | where name ~= /^ONO_/ | select name value
@@ -99,7 +104,7 @@ local://~ > echo "[$FOO]"
 []
 ```
 
-`set env` and `remove env` are shell builtins rather than provider commands, because the
+`set env` and `remove env` are shell builtins, with no provider behind them, because the
 environment is the session's. `set` and `remove` with any other target — `set file`,
 `set service`, `remove user` — go to the registry like every other command.
 
@@ -107,7 +112,7 @@ environment is the session's. `set` and `remove` with any other target — `set 
 
 ```text
 local://~ > set env FOO = bar; get env FOO | to json
-[{"exported":true,"name":"FOO","source":"shell","value":"bar"}]
+[{"name":"FOO","value":"bar","exported":true,"source":"shell"}]
 local://~ > get env HOME | select name source | to json
 [{"name":"HOME","source":"inherited"}]
 local://~ > set env FOO = bar; remove env FOO; get env FOO | count
@@ -119,9 +124,9 @@ VALUE
 
 ```text
 local://~ > get session
-ID  USER                  SEAT   TTY   TYPE         STATE   SINCE
-2   ono.user/1 {uid: ...  null   null  unspecified  active  2026-08-27 15:37:...
-1   ono.user/1 {uid: ...  seat0  tty2  wayland      active  2026-08-27 15:37:...
+ID  USER     SEAT   TTY   TYPE         STATE   SINCE
+1   william  seat0  tty2  wayland      active  2026-10-01 09:03:11 +02:00
+2   william  null   null  unspecified  active  2026-10-01 09:03:11 +02:00
 
 local://~ > get session --user william | select id type state
 ```
@@ -136,14 +141,17 @@ in".
 ```text
 local://~ > add user testuser-ono --shell /bin/false
 TARGET                    OPERATION     STATUS  CHANGED  DURATION
-ono.user/1[testuser-ono]  ono.user.add  failed  false       116us
+ono.user/1[testuser-ono]  ono.user.add  failed  false       185us
 
 local://~ > add user testuser-ono --shell /bin/false | to json
-[{"changed":false,"error":{"code":"Ono-Sendai-E0302","help":"`useradd --shell /bin/false
-testuser-ono` is what would run; elevate explicitly (spec §17.2) rather than re-running blind",
-…,"name":"io.permission_denied", …},"message":"changing the account database needs root, and
-this shell runs as uid 1000","operation":"ono.user.add","status":"failed", …}]
+[{"target":"ono.user/1[testuser-ono]","operation":"ono.user.add","status":"failed","changed":false,
+"message":"changing the account database needs root, and this shell runs as uid 1000",
+"error":{"code":"Ono-Sendai-E0302","name":"io.permission_denied","kind":"permission", …,
+"help":"`useradd --shell /bin/false testuser-ono` is what would run; elevate explicitly (spec §17.2) rather than re-running blind", …},
+"duration":"170501ns"}]
 ```
+
+(The JSON is one line; it is wrapped here to fit.)
 
 `add user <name> [--uid] [--home] [--shell] [--group]`, `set user <name> [--shell] [--home]
 [--group]`, `remove user <name>`, and `add/remove/set group` (`--gid`; `--member <user>` adds or
@@ -155,18 +163,56 @@ what the acceptance suite proves — the privileged success path is unproven the
 nothing to set is refused first (`name what should change: --shell, --home, --group`), and
 removing an account that is not there is `io.not_found` naming it.
 
+Before you elevate, `plan` with the same command shows what the change would touch and how far
+it could be undone — and runs nothing, as any user:
+
+```text
+local://~ > plan add user testuser-ono --shell /bin/false
+PLAN / de0e  rev 1  sealed
+
+intent
+  add user testuser-ono --shell /bin/false
+…
+protection
+  UNPROTECTED !
+
+  by domain
+    filesystem-persistent    preserve-exact    UNPROTECTED    !
+    identity-security-state  preserve-exact    COMPENSATABLE  !
+…
+risk
+  HIGH
+    irreversibility - 1 effect(s) cannot be undone by any recovery asset: the...
+…
+verification
+  user testuser-ono exists
+```
+
+Account changes plan as UNPROTECTED as a whole: the account database entry could be written
+back, the home directory a new account gets could not. [Changing Things](Changing-Things)
+explains the levels.
+
 ## Tracing, entering, watching
 
 ```text
 local://~ > trace user root
 root
 +-- runs -> process/1 systemd
-|   +-- child -> process/399 systemd-journal
+|   +-- child -> process/449 systemd-oomd
+|   |   +-- parent -> process/1 systemd (already shown)
+…
 
 local://~ > enter user root
 local://user/root > get process | count
 VALUE
-154
+155
+local://user/root > look
+root / PC12-Ubuntu   local/user/root
+
+ exits
+   groups         1
+   processes      unknown — available on request
+   files          unsupported — no provider answers for the `files` of a User
 local://user/root > leave
 
 local://~ > watch user | take 1 | select kind source | to json
@@ -176,7 +222,7 @@ local://~ > watch user | take 1 | select kind source | to json
 `trace user` draws the processes a user runs and the primary group (`runs`, `primary-group`);
 it takes no `--depth`. Inside `enter user root`, `get process` is `get process --user root`;
 inside `enter group root` only commands with a group to narrow by have a meaning — `get user`
-there is refused, not widened. `watch user` and `watch group` poll the account database.
+there is refused, never widened. `watch user` and `watch group` poll the account database.
 
 ## Recipes
 
@@ -207,13 +253,15 @@ local://~ > enter identity; look
 IDENTITY / PC12-Ubuntu   local/identity
 
  exits
-   users          52
-   groups         83
+   users          54
+   groups         85
    sessions       2
+
+ 73 more neighbours not shown — `near` lists them
 ```
 
-`enter user root` both pushes a context frame and moves you to `local/identity/users/root`; from
-there `near` lists what the account reaches. See [Spatial Navigation](Spatial-Navigation).
+`enter user root` both pushes a context frame and moves you to the place `local/user/root`
+(the `look` header above); from there `near` lists what the account reaches. See [Spatial Navigation](Spatial-Navigation).
 
 ---
 

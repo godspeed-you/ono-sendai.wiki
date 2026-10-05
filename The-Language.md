@@ -18,7 +18,7 @@ restart service nginx
 get file ./src --recursive
 ```
 
-Verbs are a curated vocabulary of 55 words (`help verbs`); targets are the 60 nouns
+Verbs are a curated vocabulary of 80 words (`help verbs`); targets are the 72 nouns
 (`help targets`). A module reuses an existing verb whenever the meaning matches, which is why
 you can guess `stop service` correctly after learning `stop process`.
 
@@ -55,12 +55,16 @@ get file ./src --recursive
 ```
 
 **Expression mode** — `where select sort group take skip each reduce count measure join diff`
-and the statement keywords `if while let return match`. Bare identifiers are field paths, so
-nothing needs quoting. `<` and `>` are comparisons and there is no redirection.
+and the statement heads `if while let return match` (plus `elif` and `until`, which are
+reserved). Bare identifiers are field paths, so nothing needs quoting. `<` and `>` are
+comparisons and there is no redirection.
 
 ```text
-get process | where memory > 1GiB | select pid name | sort memory desc
+get process | where memory > 1GiB | sort memory desc | select pid name
 ```
+
+Order matters in that line for a reason of its own: `select pid name` keeps two fields, so a
+`sort memory` after it finds no `memory` to sort by and answers `type.unknown_field`.
 
 That is why `sort memory desc` needs no quotes and `where memory > 1GiB` is not trying to write
 a file called `1GiB`. The editor can also colour a line correctly while you are still typing it,
@@ -138,8 +142,14 @@ true
 local://~ > echo (1GB == 1000MB)
 true
 local://~ > get process | where memory > 10s
-ono: Ono-Sendai-E0203 cannot compare bytesize and duration: incompatible units
+ono: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
+ono: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
+…
 ```
+
+Dimensions are checked when values meet, so the mismatch is reported once for every row the
+comparison sees, and the pipeline exits 1. A misspelled field is caught earlier, before
+anything runs, because the producer declared its fields.
 
 The binary and decimal families are both accepted and are *not* the same thing, which is the
 correct amount of pedantry for a systems tool. `m` is minutes; there is no month suffix,
@@ -205,10 +215,10 @@ objects stay objects:
 local://~ > let hot = get process | where pid == 1
 local://~ > $hot | select pid name
 PID  NAME
-1    systemd
+  1  systemd
 local://~ > let n = get process | count
 local://~ > echo $n
-381
+264
 ```
 
 `$NAME` resolves the shell binding first and the environment second; `$env.NAME` skips straight
@@ -223,9 +233,14 @@ $args       a script's arguments
 
 ## Statements and control flow
 
+The statement keywords are `let fn alias if else for while match try catch return break
+continue use`; `elif` and `until` are reserved so that a later spelling cannot change what an
+existing script means.
+
 ```text
 let name = pipeline
 fn name(param: Type = default) -> Type { … }
+alias name = words …
 if expr { … } else if expr { … } else { … }
 for name in expr { … }
 while expr { … }
@@ -252,11 +267,19 @@ local://~ > try { get file /nope } catch err { echo "handled" }
 handled
 ```
 
-`catch` binds the error as an ordinary value; `$err` renders as `code: message`. Digging into
-its fields is unreliable in this build (`echo $err.code` prints nothing) — treat the binding as
-"the error happened, here it is", and branch on the code by reading the message for now.
+`catch` binds the error as an ordinary value. Printed whole it reads `name: message`, and its
+fields answer one by one:
 
-### Functions, `now()`, arithmetic
+```text
+local://~ > try { get file /nope } catch err { echo $err; echo $err.code; echo $err.name }
+io.not_found: /nope: No such file or directory
+Ono-Sendai-E0301
+io.not_found
+```
+
+Branch on `$err.name` or `$err.code`; the message is for people.
+
+### Functions, `now()`, `age()`, `between()`, arithmetic
 
 **A function is called as a command.** Parameters are declared in parentheses and should be
 typed, because an untyped parameter arrives as a word:
@@ -268,25 +291,54 @@ VALUE
 8
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > top | select pid name
-PID   NAME
-8233  claude
+   PID  NAME
+855671  2.1.286
 ```
 
-`echo (double(4))` is refused with `no function to call` — inside an expression, `now()` is
-the only call there is.
+`echo (double(4))` is refused, and the refusal lists what an expression can call:
+
+```text
+local://~ > echo (double(4))
+ono: Ono-Sendai-E0101 resolve.command_not_found no function to call at 6..15
+  an expression can call `now()` takes 0, `age()` takes 1, `between()` takes 3; a user function is called as a command (spec §19.3, ADR-0070)
+```
+
+A function can open a pipeline (`top | select …`) and close one; it cannot yet sit between
+two stages — `get process | mine` refuses with E0201 (issue #191).
 
 **`now()` is a timestamp, and timestamps are literals.** The specification's
 `where modified < now() - 7d` runs:
 
 ```text
 local://~ > echo (now())
-2026-08-27T16:38:18.146453403Z
+2026-10-05T06:51:32.999456221Z
 local://~ > get file /etc/hostname | where modified < now() - 7d | select path
 PATH
 /etc/hostname
 local://~ > let when = 2026-01-01T00:00:00Z; $when | type | to json
-[{"fields":null,"schema":null,"type":"timestamp"}]
+[{"type":"timestamp","schema":null,"fields":null}]
 ```
+
+`age(t)` is `now() - t`, and `between(t, from, to)` asks whether an instant falls inside a
+window, both ends included. An argument that is not an instant makes either answer unknown:
+
+```text
+local://~ > get file /etc/hostname | each (age(modified))
+VALUE
+47d 21h
+local://~ > get file /etc/hostname | where (between(modified, now() - 3650d, now())) | select path
+PATH
+/etc/hostname
+```
+
+### Time as a coordinate
+
+Besides the place you stand in, the session has an instant. `at -10m` moves it ten minutes
+back (also `at 12:17`, an RFC 3339 timestamp, or `at event @e42`), every read that follows
+answers from recorded evidence, and `now` returns. A single command takes the same selector as
+`--at`: `get service --at -1h`. The selector resolves before the session moves; where no
+source recorded that instant you get `temporal.not_recorded` (E1302) and stay where you were.
+[Time and History](Time-and-History) explains the recorder and the evidence behind it.
 
 **Arithmetic in statement position works.** `let i = $i + 1` adds; so does `"a" + "b"`.
 

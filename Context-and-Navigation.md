@@ -198,7 +198,7 @@ current result". Refer to what you can actually see.
 
 ```text
 local://~ > @9
-ono: Ono-Sendai-E0102 no item 9 in the current result at 0..2
+ono: Ono-Sendai-E0102 resolve.target_not_found no item 9 in the current result at 0..2
   `@N` names row N of the last shown result (spec §6.4)
 ```
 

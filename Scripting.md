@@ -49,8 +49,8 @@ instead:
 
 ```text
 local://~ > get process | stop process
-ono: Ono-Sendai-E0701 `stop process` would act on 380 objects, which is more than the bulk threshold of 100
-  nothing was changed. Write `--confirm` to act on all 380 (spec §17.4), or narrow the selection
+ono: Ono-Sendai-E0701 safety.confirmation_required `stop process` would act on 266 objects, which is more than the bulk threshold of 100
+  nothing was changed. Write `--confirm` to act on all 266 (spec §17.4), or narrow the selection
 ```
 
 Nothing was changed. A cron job that would have hung waiting for a TTY fails visibly instead,
@@ -62,6 +62,10 @@ you mean it:
 get process | where name == "worker" | stop process --confirm
 ```
 
+To see what such a line would touch before a script commits to it, run it once with `plan` in
+front — `plan stop process …` lists the targets and the protection and changes nothing. See
+[Changing Things](Changing-Things).
+
 ## Values, functions, aliases
 
 **`let` captures a pipeline's values.** Nothing is printed; the stream becomes the binding, and
@@ -70,11 +74,11 @@ the objects come back out as objects:
 ```text
 local://~ > let n = get process | count
 local://~ > echo $n
-381
+264
 local://~ > let hot = get process | where pid == 1
 local://~ > $hot | select pid name
 PID  NAME
-1    systemd
+  1  systemd
 ```
 
 `$(…)` inside a string and `(…)` around a pipeline are the same capture at expression scale:
@@ -94,13 +98,14 @@ VALUE
 2
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > top | select pid name
-PID   NAME
-8233  claude
+   PID  NAME
+855671  2.1.286
 ```
 
 A function shadows a program of the same name (`fn ls() { echo shadowed }; ls`), and
-`resolve command double` reports `function`. Only `now()` can be called *inside an
-expression*; `echo (double(4))` is `no function to call`.
+`resolve command double` reports `function`. Inside an expression only the built-ins `now()`,
+`age(t)` and `between(t, from, to)` can be called; `echo (double(4))` is `no function to
+call`.
 
 **Aliases expand once, and `explain` shows the expansion:**
 
@@ -108,7 +113,7 @@ expression*; `echo (double(4))` is `no function to call`.
 local://~ > alias ll = get dir --all
 local://~ > ll | count
 VALUE
-68
+2
 local://~ > explain ll
   `ll` is an alias for `get dir --all` — step 3 of the resolution order; explaining the expansion
 PIPELINE
@@ -119,7 +124,7 @@ PIPELINE
 
 ```text
 local://~ > let t = (now()); echo $t
-2026-08-27T16:45:36.546180213Z
+2026-10-05T06:51:32.999456221Z
 local://~ > get file /etc/hostname | where modified < now() - 7d | select path
 PATH
 /etc/hostname
@@ -157,9 +162,11 @@ local://~ > if true { let inner = 5 }; echo "[$inner]"
 A `for` variable, `each`'s `@`, a function's parameters and a `catch` name are always fresh in
 their own block and shadow an outer name.
 
-**Digging into a caught error's fields is unreliable.** `catch err { echo $err }` prints
-`io.not_found: /nope: No such file or directory`; `echo $err.code` prints nothing. Treat the
-binding as "it failed, here is the message".
+**A function cannot sit in the middle of a pipeline yet** (issue #191). It can produce a
+stream (`top | select pid name`) and it can end one, but `get process | mine` refuses with
+E0201 as if `mine` were a program reading bytes. Put the transform inside the function, or
+write the stages out. Relatedly, a function whose body uses `each` gathers its whole result
+before handing it on (issue #192), so it does not stream.
 
 ## What does work well
 
@@ -196,15 +203,19 @@ if $status != 0 { echo "could not ask systemd" }
 
 ```ono
 try {
-    get file /etc/shadow
+    read file /etc/shadow
 } catch err {
-    echo "could not read it"
+    echo "could not read it: $err.name"
 }
 ```
 
-`try`/`catch` catches a structured error as a value. The error is also reported on stderr, and
-digging into its fields is unreliable in this build — treat the binding as "it failed, here is
-the message".
+```text
+could not read it: io.permission_denied
+```
+
+`try`/`catch` catches a structured error as a value, and its fields answer: `$err.code` is
+`Ono-Sendai-E0302`, `$err.name` is `io.permission_denied`, `$err.kind` is `permission`, and
+`$err` printed whole reads `name: message`. Branch on the name or the code.
 
 A mutation with any `failed` row exits 1, so `$status` agrees with the rows — and the rows are
 still there to pipe:
@@ -212,7 +223,7 @@ still there to pipe:
 ```text
 local://~ > stop process 4000000; echo "status=$status"
 TARGET                  OPERATION         STATUS  CHANGED  DURATION
-ono.process/1[4000000]  ono.process.stop  failed  false       122us
+ono.process/1[4000000]  ono.process.stop  failed  false       241us
 status=1
 ```
 
@@ -223,15 +234,15 @@ get service | where state == "failed" | restart service | where status == failed
 ## Determinism
 
 Redirected and piped output is deterministic: no identity line, no colour, no cursor control,
-no interactive view. A `view` stage in a script falls back to plain rendering rather than
-trying to own a terminal that is not there. That is a rule the shell enforces, not a habit it
+no interactive view. A `view` stage in a script falls back to plain rendering and leaves alone
+a terminal that is not there. That is a rule the shell enforces, not a habit it
 happens to have.
 
 ## When to use bash instead
 
-When you need a counted loop, or a script you cannot afford to port. Ono is best at *one good
-pipeline per line*, and a bash script that shells out to `ono -c '…'` for the structured parts
-is still a completely reasonable design:
+When you have a script you cannot afford to port. Counted loops are fine in Ono — the `while`
+counter above works — but Ono is best at *one good pipeline per line*, and a bash script that
+shells out to `ono -c '…'` for the structured parts is still a completely reasonable design:
 
 ```bash
 #!/bin/bash

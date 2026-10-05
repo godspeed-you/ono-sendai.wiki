@@ -56,7 +56,7 @@ A record is a map with a stable schema and a semantic type name. `get process` p
 ```text
 local://~ > type get process
 SUBJECT      TYPE                   SCHEMA         FIELDS
-get process  stream<ono.process/1>  ono.process/1  [{name: pid, type: int, …
+get process  stream<ono.process/1>  ono.process/1  [{name: pid, type: int, nu...
 ```
 
 Field access is what you would hope:
@@ -74,7 +74,8 @@ recycled pid is a different object rather than the same one behaving strangely. 
 
 ```text
 local://~ > get file /etc/hostname | inspect | select identity schema
-{device: 8:2, inode: 527071}   ono.file/1
+IDENTITY                      SCHEMA
+{device: 8:2, inode: 527071}  ono.file/1
 ```
 
 This is what makes `watch` able to update a row in place honestly. See
@@ -87,12 +88,12 @@ local://~ > get file /etc/hostname | inspect | select provenance | to json --pre
 [
   {
     "provenance": {
-      "confidence": null,
-      "link": "local",
-      "observed": "2026-08-27T10:39:27.203949765Z",
       "provider": "linux.fs",
+      "observed": "2026-10-05T06:52:23.81934264Z",
+      "source": "/etc/hostname",
+      "link": "local",
       "schema": "ono.file/1",
-      "source": "/etc/hostname"
+      "confidence": null
     }
   }
 ]
@@ -100,6 +101,13 @@ local://~ > get file /etc/hostname | inspect | select provenance | to json --pre
 
 Which provider answered, when it looked, what it read, and whether the value crossed a remote
 link. Not a debugging aid bolted on the side — part of the value, all the way through the pipe.
+JSON keys come out in the order the schema declares them, so two runs diff cleanly.
+
+A value read from the past keeps its schema unchanged: a process reconstructed with
+`get process --at -1h` is an `ono.process/1` like any other, and its temporal metadata —
+the instant it describes, the coverage, the sources that support it and any gaps — rides beside
+the fields under the extension key `ono.temporal`, where `inspect` shows it.
+[Time and History](Time-and-History) covers where that evidence comes from.
 
 ## `inspect` is the honest view
 
@@ -111,9 +119,10 @@ For every field you get name, type, value **and access**: `known`, `unknown`, or
 That third case is the whole reason the value model exists:
 
 ```text
-{"access": "known",   "name": "size", "type": "bytesize", "value": 12}
-{"access": "unknown", "name": "ppid", "type": "int",      "value": null}
-{"name": "cwd", "value": {"error": {"code": "io.permission_denied", …}}}
+local://~ > get process | where pid == 1 | inspect | to json
+… {"name":"ppid","type":"int","access":"unknown","value":null} …
+… {"name":"memory","type":"bytesize","access":"known","value":18685952} …
+… {"name":"cwd","type":"path","access":"failed","value":{"code":"Ono-Sendai-E0302","name":"io.permission_denied","kind":"permission","message":"/proc/1/cwd: Permission denied (os error 13)", …}} …
 ```
 
 "I could not read this" and "this is zero" are different facts, and Ono refuses to blur them.
@@ -132,22 +141,29 @@ and `not` follow Kleene logic, so `null and false` is `false`.
 One deliberate exception, because everyone writes it: `x == null` and `x != null` are ordinary
 true/false identity tests.
 
-`where` keeps a value only when the predicate is exactly `true`. So:
+`where` keeps a value only when the predicate is exactly `true`, and it tells you how many it
+set aside because the answer was unknown:
 
 ```text
-get process | where cpu > 20        # excludes every process whose cpu is null — which is all of them
-get process | where cpu == null     # matches them instead
+local://~ > get process | where ppid > 100 | count
+VALUE
+100
+note: 2 values excluded because the condition could not be decided on them (spec §10.5)
+local://~ > get process | where ppid == null | count
+VALUE
+2
 ```
 
-And an error in a predicate excludes the value **and** reports the error, rather than quietly
-counting as "no match". Conflating "I am not allowed to see this process's memory" with "this
+The note goes to stderr, so it never mixes into piped data. And an error in a predicate
+excludes the value **and** reports the error; it never quietly counts as "no match". Conflating "I am not allowed to see this process's memory" with "this
 process is small" is exactly the ambiguity this shell exists to remove.
 
 ## Tables are a rendering, never a value
 
 ```text
-PID  NAME     CPU   MEMORY     USER
-1    systemd  null  16.88 MiB  ono.user/1 {uid: 0}
+local://~ > get process | where pid == 1 | select pid name cpu memory user
+PID  NAME      CPU     MEMORY  USER
+  1  systemd  0.6%  17.82 MiB  root
 ```
 
 Column widths, ordering and truncation never leak into pipeline semantics. On a narrow terminal
@@ -159,8 +175,9 @@ visible, and copying or serialising still gives you the whole value. See
 
 Two consequences worth knowing:
 
-- A `ref<…>` renders as `ono.user/1 {uid: 0}` in a table. Reach through it for something
-  readable: `select pid name {user: user.name}`.
+- A `ref<…>` renders as the name it resolves to — `root` above — and the reference itself
+  stays whole: `to json` writes the full `{"uid":0,"name":"root",…}`. Reach through it with a
+  path when you want one field of it: `select pid name {user: user.name}`.
 - `select pid name user.name` fails with *"declares `name` twice"* — `user.name` projects onto
   the field name `name`, which collides. The record literal above is the fix, and it is also
   how you compute:
@@ -177,13 +194,22 @@ runs as written:
 
 ```text
 local://~ > echo (now())
-2026-08-27T16:38:18.146453403Z
+2026-10-05T06:51:32.999456221Z
 local://~ > get file /etc/hostname | where modified < now() - 7d | select path
 PATH
 /etc/hostname
 local://~ > get file /etc/hostname | where modified > 2026-01-01T00:00:00Z | select path modified
 PATH           MODIFIED
 /etc/hostname  2026-08-18 11:00:30 +02:00
+```
+
+Two built-ins save the arithmetic: `age(t)` is how long ago an instant was, and
+`between(t, from, to)` asks whether it falls inside a window, both ends included.
+
+```text
+local://~ > get file /etc/hostname | each (age(modified))
+VALUE
+47d 21h
 ```
 
 A string still will not compare against a timestamp; spell the literal. Sorting by time works

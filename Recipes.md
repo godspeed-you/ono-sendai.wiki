@@ -1,6 +1,6 @@
 # Recipes
 
-Things that work today, each one run against v0.4.0. Steal freely.
+Things that work today, each one run against Ono 0.6.2. Steal freely.
 
 ## Triage a machine you just logged into
 
@@ -34,7 +34,15 @@ get process | where memory > 1GiB | select pid name memory {user: user.name}
 ## CPU
 
 `get process` reports `cpu` as the share over the process's lifetime, with `cpu_window` naming
-that window. For a rate over the last few seconds, two samples live inside `watch`:
+that window. For a rate over the last second, ask for two samples:
+
+```text
+local://~ > get process --sample 1s | where cpu > 10 | select pid name cpu
+ PID  NAME           CPU
+2329  gnome-shell  13.8%
+```
+
+`watch` samples on every tick, so the same question as a running feed is:
 
 ```text
 watch process --every 2s | where kind == "changed" | where process.cpu > 10 | take 10
@@ -52,8 +60,11 @@ get process 4419
 ## Stop things, carefully
 
 ```text
-# see the plan first
+# see how it would run
 explain get process | where name == "worker" | stop process
+
+# see what it would touch, and how it could be undone — runs nothing
+plan stop process 4419
 
 # then do it
 get process | where name == "worker" | stop process
@@ -65,8 +76,10 @@ get process | where name == "worker" | stop process | where status == failed
 get process | where name == "zombie-maker" | kill process --signal SIGKILL
 
 # bulk operations need consent
-get process | stop process --confirm      # over 10 targets, this is required
+get process | stop process --confirm      # over 100 targets, this is required
 ```
+
+The bulk threshold is `safety.confirm.bulk_threshold`, 100 by default.
 
 ## Ports and connections
 
@@ -114,6 +127,8 @@ leave
 ## Disks
 
 ```text
+df | where available < 10GiB | select target available
+lsblk -d | select name size
 get filesystem | where available < 5GiB | select target available size
 get filesystem | where size > 0B | select target {pct: used / size} | sort pct desc
 get mount | where read_only == true | select target source filesystem
@@ -195,6 +210,27 @@ get process | to json | jq '.[0].name'
 get process | select name | to text --field name | sort | uniq -c
 ```
 
+## Familiar tools, typed
+
+The declared adapters make the commands you already type answer with records whenever a typed
+stage follows. [External Command Adapters](External-Command-Adapters) has the list.
+
+```text
+df | where available < 10GiB | select target available
+ps aux | sort memory desc | take 5 | select pid name memory
+ss -tln | select local state
+findmnt --real | select target source filesystem
+journalctl -p err -n 20 | select timestamp identifier message
+systemctl list-units --type service | where substate == "failed"
+git log -n 10 | select author subject
+
+# the bytes, exactly as the program writes them
+raw df -h
+
+# which way did it go?
+explain df | where available < 10GiB
+```
+
 ## Getting data in
 
 ```text
@@ -247,8 +283,77 @@ sleep 10
 get process | select pid name | diff $before --identity [pid] | where change != "changed"
 ```
 
-(`changed` rows are not trustworthy over live data in this build — every object reports one —
-which is why the recipe drops them; see [Data Transforms](Data-Transforms).)
+Dropping `changed` keeps the answer to "what appeared or vanished". The `changed` rows are real
+changes, and a running machine has plenty: a kernel worker renames itself as it switches queues,
+so a ten-second window typically shows a handful:
+
+```text
+CHANGE   KEY     WAS                                NOW
+changed  853201  kworker/7:0-events                 kworker/7:0-mm_percpu_wq
+changed  897008  kworker/4:0-mm_percpu_wq           kworker/4:0-events
+```
+
+Diff whole process records and every row is `changed`, because `cpu` and `cpu_window` move on
+every read; select the fields you care about first. See [Data Transforms](Data-Transforms).
+
+## Look back in time
+
+Time questions answer from recorded evidence, so start the recorder first (or set
+`temporal.recording.enabled` in your configuration). [Time and History](Time-and-History)
+explains what it keeps.
+
+```text
+start recorder
+
+# the machine ten minutes ago, as far as anything recorded it
+get process --at -10m | sort memory desc | take 5
+at -10m
+look
+now
+
+# what changed in the last hour
+changes --since 1h
+
+# what Ono itself did
+timeline --since 1h | where kind ~= /^action/
+```
+
+Where nothing covered the instant you ask about, the answer is a refusal, never an empty list:
+
+```text
+local://~ > get process --at -10m
+ono: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-10-05T06:39:05.798042633Z for host:PC12-Ubuntu
+  ono.session did not answer; ono.recorder did not answer (disabled)
+```
+
+## Plan before you change
+
+`plan` in front of a mutating command answers what it would touch, how it is protected and how
+it would be verified — and changes nothing. [Changing Things](Changing-Things) goes further.
+
+```text
+local://~ > plan remove file notes.txt
+PLAN / 98a8  rev 1  sealed
+
+intent
+  remove file notes.txt
+…
+protection
+  PROTECTED ↔  byte-consistent
+…
+verification
+  file /home/william/.cache/wiki-work/a2/tree/notes.txt exists == false
+
+approval
+  none required
+
+PLAN NOT EXECUTED
+```
+
+```text
+get plan                          # the plans you have made
+get recovery                      # the recovery points that exist
+```
 
 ## A health-check script
 

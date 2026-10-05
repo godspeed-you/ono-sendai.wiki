@@ -16,7 +16,7 @@ Every target answers the same event shape:
 local://~ > watch mount | take 1 | select kind source | to json
 [{"kind":"snapshot","source":"poll"}]
 local://~ > watch route | take 1 | to json
-[{"at":"2026-08-27T16:46:27.285955665Z","changed":null,"kind":"snapshot","route":{"destination":"127.0.0.0/8", …},"source":"poll"}]
+[{"kind":"snapshot","at":"2026-10-05T07:05:03.100203168Z","route":{"destination":"127.0.0.0/8","gateway":null,"interface":"lo", …},"changed":null,"source":"subscription"}]
 ```
 
 ## At a prompt
@@ -46,16 +46,21 @@ An unbounded live stream aimed at something that is neither a terminal nor a ser
 refused, with the fix named:
 
 ```text
-ono: Ono-Sendai-E0801 a live stream needs a representation when nobody is watching
+ono: Ono-Sendai-E0801 stream.unbounded_operation a live stream needs a representation when nobody is watching it
+  pipe it through a serializer — `watch process | to json` — or bound it with `take` (spec §18.3)
 ```
 
 Bounded transforms need a bound, for the same reason:
 
 ```text
 local://~ > watch process | count
-ono: Ono-Sendai-E0801 `count` needs input that ends, and this stream may not end
-  bound the stream first, for example with `take`
+ono: Ono-Sendai-E0801 stream.unbounded_operation `count` requires finite input; the upstream is declared unbounded
+  bound the stream first, for example `| take 100 | count …`, or give `count` an explicit window
 ```
+
+One limit to know: `to json` collects its whole input before it writes the array (issue #214),
+so `watch … | to json` on an unbounded stream writes nothing until the stream ends. Bound it
+with `take` when a script needs the output.
 
 ## The event
 
@@ -63,10 +68,15 @@ ono: Ono-Sendai-E0801 `count` needs input that ends, and this stream may not end
 local://~ > watch process --every 1s | take 1 | to json --pretty
 [
   {
-    "at": "2026-08-27T10:51:33.676130191Z",
-    "changed": null,
     "kind": "snapshot",
-    "process": { … },
+    "at": "2026-10-05T07:05:03.217791799Z",
+    "process": {
+      "pid": 1,
+      "ppid": null,
+      "name": "systemd",
+      …
+    },
+    "changed": null,
     "source": "poll"
   }
 ]
@@ -88,22 +98,27 @@ consumer always learns the starting point, even when it is nothing:
 
 ```text
 local://~ > watch container | take 1 | to json
-[{"at":"2026-08-27T17:18:24.575562556Z","changed":null,"container":null,"kind":"snapshot","source":"poll"}]
+[{"kind":"snapshot","at":"2026-10-05T07:05:03.30815783Z","container":null,"changed":null,"source":"subscription"}]
 ```
 
 ```text
 local://~ > watch process --every 1s | where kind == "changed" | take 1 | select kind changed | to json
-[{"changed":["cpu"],"kind":"changed"}]
+[{"kind":"changed","changed":["cpu","cpu_window"]}]
 ```
 
-### `source` is where the CPU numbers come from
+### Where the CPU numbers come from
 
-Because `watch` takes two samples, `process.cpu` is a real number inside an event, unlike the
-`null` you get from a single `get process`:
+A single `get process` reports each process's share over its whole lifetime. `watch` samples on
+every tick, so inside an event `process.cpu` is the share over the last interval, and
+`cpu_window` says how long that was — which is why both fields move on every tick:
 
 ```text
-watch process --every 2s | where kind == "changed" | where process.cpu > 10 | take 5
+local://~ > watch process --every 1s | where kind == "changed" | where process.cpu > 1 | take 1 | select process.name process.cpu process.cpu_window
+NAME         CPU                 CPU_WINDOW
+gnome-shell  19.747991710950313  1.01s
 ```
+
+(For one reading without a stream, `get process --sample 1s` does the same two samples.)
 
 ## Polling is admitted, not hidden
 
@@ -114,7 +129,9 @@ kernel tells the shell where the kernel can:
 |---|---|---|
 | `watch file` | `subscription` | inotify |
 | `watch interface`, `watch route` | `subscription` | the rtnetlink multicast groups |
-| `watch process`, `socket`, `service`, `container`, `mount`, `user`, `host` | `poll` | snapshot and diff |
+| `watch service` | `subscription` | systemd's D-Bus signals |
+| `watch container` | `subscription` | the container engine's event stream |
+| `watch process`, `socket`, `mount`, `user`, `group`, `host`, `link` | `poll` | snapshot and diff |
 
 Where it polls, the runtime snapshots at the configured interval and diffs — the default is
 **2 seconds**, and `--every` overrides it where the command declares it (`process`, `socket`,
@@ -127,7 +144,7 @@ field. See [The Map](The-Map).
 
 That field exists because a cost you cannot see is a cost nobody budgets for. Watching every
 process on a loaded machine at two-second intervals is genuinely cheap; at 50 ms it would not
-be, and the shell would rather you knew which one you had asked for.
+be, and the shell makes sure you know which one you asked for.
 
 ## Sameness, and why a row updates
 
@@ -135,21 +152,21 @@ A row updates in place when the new value's identity matches the old one's. Iden
 schema's declared identity fields — a process is `(pid, started)`, so a **recycled pid is a
 different row**, not the same one behaving strangely.
 
-A value whose schema declares no identity is appended rather than updated, because a
-projection's rows are values, not objects, and updating one in place would claim two unrelated
+A value whose schema declares no identity is appended as a new row, because a projection's rows
+are values, not objects, and updating one in place would claim two unrelated
 results were the same result. Which is why `watch process | select name` is less useful than it
 looks: project *after* you have finished caring about identity.
 
 ## Ordering and overflow
 
-The diff is deterministic: changes are emitted in identity order, not provider order, so two
-runs over the same transitions produce the same stream.
+The diff is deterministic: changes are emitted in identity order, never in provider order, so
+two runs over the same transitions produce the same stream.
 
-Overflow has named policies rather than a silent shrug:
+Overflow has named policies, each one stated:
 
 - a **live view** coalesces by object identity — two updates between two frames become one,
   because the screen can only show the newer one anyway;
-- a **pipe** blocks upstream instead, because a consumer reading every event needs every event;
+- a **pipe** blocks upstream, because a consumer reading every event needs every event;
 - where a provider cannot be blocked, the oldest are dropped **and the drop is reported** on the
   error channel. A gap you know about is recoverable; one you do not is not.
 
@@ -162,12 +179,16 @@ local://~ > jobs
 [%1] running watch process --every 200ms
 local://~ > get job | select id kind state command
 ID  KIND    STATE    COMMAND
-1   native  running  watch process --every 200ms
+ 1  native  running  watch process --every 200ms
+local://~ > kill %1
+local://~ > get job | count
+VALUE
+0
 ```
 
 A detached live view is a job like any other — listed by `jobs` and by `get job` (as
-`kind: native`), brought forward with `fg`, ended with Ctrl-C from there. `kill %N` collects an
-external job; for a native one, `fg` then Ctrl-C is the way today.
+`kind: native`), brought forward with `fg`, ended with Ctrl-C from there or with `kill %N`,
+which cancels a native job exactly as it signals an external one.
 
 Cancellation is the only way a live query ends: Ctrl-C, the consumer going away, or the job
 being killed. It propagates through the pipeline and stops the provider's subscription, so

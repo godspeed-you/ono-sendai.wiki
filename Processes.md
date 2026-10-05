@@ -1,7 +1,9 @@
 # Processes
 
 The family that will sell you on the whole idea. `get process` produces
-`stream<ono.process/1>` from procfs — no parsing of anyone's `ps` output, ever.
+`stream<ono.process/1>` from procfs — no parsing of anyone's `ps` output. (`ps` itself has a
+declared adapter, so `ps aux | where cpu > 20` answers the same schema; see
+[External Command Adapters](External-Command-Adapters).)
 
 | Command | Status | Notes |
 |---|---|---|
@@ -35,7 +37,7 @@ VALUE
 155
 local://~ > get process | count
 VALUE
-380
+266
 ```
 
 `--tree` streams the *roots* rather than the whole table, and each root carries its descendants
@@ -43,27 +45,38 @@ under `children`:
 
 ```text
 local://~ > get process --tree | take 1 | to json
-[{"children":[{"children":[],"command":["/usr/lib/systemd/systemd-journald"], …
+[{"children":[{"children":[],"pid":449,"ppid":1,"name":"systemd-oomd","command":["/usr/lib/systemd/systemd-oomd"], …
 ```
 
-At a terminal the tree still renders as a table of the roots' columns — a tree renderer for
-`--tree` is on the project's board, not in this build. `trace process` is the tree view that
+At a terminal the tree still renders as a table of the roots' columns; a tree renderer for
+`--tree` is on the project's board (issue #223). `trace process` is the tree view that
 draws branches today.
 
 ### The CPU column names the window it is a share over
 
 ```text
 local://~ > get process | take 1 | select name cpu cpu_window | to json
-[{"name":"systemd","cpu":3.1010720034379844,"cpu_window":"191833340000000ns"}]
+[{"name":"systemd","cpu":0.5954788449913129,"cpu_window":"345300260000000ns"}]
 ```
 
-A CPU share is a rate, and one procfs read cannot produce an *instantaneous* one. Rather than
-inventing a number or answering `null` (which is what v0.3 did), the provider gives you the
-share over the process's whole lifetime and says, in `cpu_window`, exactly how long that is.
+A CPU share is a rate, and one procfs read cannot produce an *instantaneous* one. So the
+provider gives you the share over the process's whole lifetime and says, in `cpu_window`,
+exactly how long that is. The table renders the share as a percentage (`0.6%`); the value
+underneath stays the exact float.
 
 The consequence to keep in mind: a process that is hammering the machine right now but has been
-idle since Tuesday scores low. For a rate over the last few seconds, two samples exist inside
-`watch`:
+idle since Tuesday scores low. For the rate right now, `--sample` reads twice and reports the
+share over the interval between:
+
+```text
+local://~ > get process --sample 500ms | sort cpu desc | take 3 | select pid name cpu cpu_window
+   PID  NAME           CPU  CPU_WINDOW
+  2329  gnome-shell  27.4%       511ms
+855671  2.1.286       3.9%       515ms
+901120  ono           3.9%       516ms
+```
+
+`watch` samples the same way on every tick:
 
 ```text
 local://~ > watch process --every 2s | where kind == "changed" | where process.cpu > 10 | take 5
@@ -82,7 +95,8 @@ Fields, types, whether each value is known, and provenance down to the `/proc` p
 read. Fields you are not allowed to see come back as errors rather than as blanks:
 
 ```text
-"cwd": {"error": {"code": "io.permission_denied", "message": "/proc/1/cwd: Permission denied"}}
+local://~ > get process | where pid == 1 | select pid cwd | to json
+[{"pid":1,"cwd":{"code":"Ono-Sendai-E0302","name":"io.permission_denied","kind":"permission","message":"/proc/1/cwd: Permission denied (os error 13)","target":"/proc/1/cwd","source":null,"help":null,"retryable":false,"span":null,"metadata":{}}}]
 ```
 
 `inspect process <pid>` is the dedicated variant, and it answers a different record —
@@ -94,10 +108,10 @@ local://~ > inspect process 1
 pid        1
 name       systemd
 parent     null
-user       ono.user/1 {uid: 0}
-cpu        3.1005985968547414
-memory     11.60 MiB
-started    2026-08-27 15:37:16 +02:00
+user       root
+cpu        0.6%
+memory     17.82 MiB
+started    2026-10-01 09:02:54 +02:00
 service    null
 cgroup     /init.scope
 open_files io.permission_denied: /proc/1/fd: Permission denied (os error 13)
@@ -139,7 +153,7 @@ Both answer with one result per target:
 ```text
 local://~ > get process 1 | stop process
 TARGET                               OPERATION         STATUS  CHANGED  DURATION
-ono.process/1[1, 2026-08-27T13:3...  ono.process.stop  failed  false       826us
+ono.process/1[1, 2026-10-01T07:0...  ono.process.stop  failed  false       624us
 ```
 
 That row is data. Pipe it:
@@ -152,19 +166,52 @@ get process 1 | stop process | select error | to json      # the structured refu
 **A `failed` row makes the exit status 1.** `ono -c 'stop process 4000000'` answers one failed
 row (`io.not_found`, "the process is gone") and exits 1; a script can rely on the status and
 still read the rows. Since v0.4 a dotted path reaches into the error, so
-`select error.code | to json` gives you `[{"code":"Ono-Sendai-E0301"}]` rather than the whole
-error under that key.
+`stop process 4000000 | select error.code | to json` gives you `[{"code":"Ono-Sendai-E0301"}]`,
+just the code.
+
+### Before you stop anything important
+
+`plan` in front of the same command reads the target, follows what depends on it and says how
+much of the change could be undone — without sending a signal:
+
+```text
+local://~ > plan stop process 1
+PLAN / 8658  rev 1  sealed
+
+intent
+  stop process 1
+
+targets
+  systemd
+…
+protection
+  UNPROTECTED !
+…
+risk
+  HIGH
+    irreversibility - 2 effect(s) cannot be undone by any recovery asset: the...
+…
+approval
+  --accept-risk           risk.irreversibility.effect: 2 effect(s) cannot be...
+  --accept-irreversible   risk.irreversibility.effect: 2 effect(s) cannot be...
+
+PLAN NOT EXECUTED
+```
+
+A stopped process cannot be restored, so `stop` and `kill` plan as UNPROTECTED;
+`plan set process … --priority` is COMPENSATABLE, because the old niceness can be written back.
+[Changing Things](Changing-Things) explains the levels and the `apply` that follows a plan.
 
 ## Priority
 
 ```text
-local://~ > get process 2602442 | set process --priority 10
+local://~ > get process 905229 | set process --priority 10
 TARGET                               OPERATION        STATUS   CHANGED  DURATION
-ono.process/1[2602442, 2026-08-2...  ono.process.set  success  true        753us
+ono.process/1[905229, 2026-10-05...  ono.process.set  success  true        670us
 
-local://~ > get process 2602442 | set process --priority -5
+local://~ > get process 905229 | set process --priority -5
 TARGET                                OPERATION        STATUS  CHANGED  DURATION
-ono.process/1[2602442, 2026-08-27...  ono.process.set  failed  false       781us
+ono.process/1[905229, 2026-10-05T...  ono.process.set  failed  false       645us
 ```
 
 `set process --priority <int>` is `setpriority(2)`: niceness from -20 to 19. Lowering the
@@ -197,10 +244,12 @@ the old one behaving oddly. Full details in [Live Watching](Live-Watching).
 ```text
 local://~ > trace process 1
 process/1 systemd
-+-- child -> process/401 systemd-journal
++-- child -> process/449 systemd-oomd
 |   +-- parent -> process/1 systemd (already shown)
-+-- child -> process/1177 avahi-daemon
-|   +-- child -> process/1250 avahi-daemon
++-- child -> process/454 systemd-udevd
+|   +-- parent -> process/1 systemd (already shown)
++-- child -> process/458 systemd-resolve
+…
 ```
 
 Parents, children, open files, sockets, cgroup, service — assembled from `/proc/<pid>/fd`, the
@@ -220,14 +269,14 @@ local://~ > sleep 5 &
 [%1]
 local://~ > get job
 ID  STATE    KIND      COMMAND           STARTED
- 1  running  external  /usr/bin/sleep 5  2026-08-27 18:38:26 +02:00
+ 1  running  external  /usr/bin/sleep 5  2026-10-05 08:58:30 +02:00
 
 local://~ > watch process --every 200ms &
 [%2]
 local://~ > get job | select id kind state command
 ID  KIND      STATE    COMMAND
-1   external  running  /usr/bin/sleep 5
-2   native    running  watch process --every 200ms
+ 1  external  running  /usr/bin/sleep 5
+ 2  native    running  watch process --every 200ms
 ```
 
 Each record carries `id`, `kind`, `state`, `command`, `started`, `pids`, `process_group`,
@@ -238,16 +287,16 @@ Each record carries `id`, `kind`, `state`, `command`, `started`, `pids`, `proces
 ## Standing inside a process
 
 ```text
-local://~ > enter process 1
-local://process/1 > get process | select pid name
-PID  NAME
-1    systemd
-local://process/1 > inspect process | select pid | to json
-[{"pid":1}]
-local://process/1 > get context
+local://~ > enter process 905229
+local://process/905229 > get process | select pid name
+   PID  NAME
+905229  python3
+local://process/905229 > inspect process | select pid | to json
+[{"pid":905229}]
+local://process/905229 > get context
 DEPTH  KIND    TARGET   IDENTITY  SELECTOR
 0      local   null     null      null
-1      object  process  1         --process 1
+1      object  process  905229    --process 905229
 ```
 
 Inside the frame `get process`, `inspect process` and `trace process` need no selector. See
@@ -275,27 +324,34 @@ get process | where name == "worker" | stop process | where status == failed
 ## A process as a place
 
 ```text
-local://~ > jump process/1
+local://~ > jump process/1; look
 systemd / PC12-Ubuntu   local/process/systemd
 
  exits
-   children       43
+   children       37
    cgroup         1
    user           1
    parent         0
-   namespaces     permission denied — /proc/1/ns/pid: Permission denied (os error 13)
-   sockets        permission denied — /proc/1/fd: Permission denied (os error 13)
-   endpoints      unsupported — no provider answers for the `endpoints` of a Process
+   namespaces     permission denied — /proc/1/ns/pid: the kernel named no pid na
+   service        0
+   sockets        permission denied — /proc/1/fd: Permission denied (os error 13
+   endpoints      unsupported — no provider answers for the `endpoints` of a Pro
    container      0
-   files          permission denied — /proc/1/fd: Permission denied (os error 13)
+   files          permission denied — /proc/1/fd: Permission denied (os error 13
+
+ 29 more neighbours not shown — `near` lists them
 ```
+
+(The exit lines are cut at a fixed width. The namespace line in full reads
+`/proc/1/ns/pid: the kernel named no pid namespace for this process` — a namespace link is
+readable only for a process you may inspect.)
 
 Three separate facts on that screen: `parent 0`, `namespaces permission denied` and
 `endpoints unsupported` mean different things, and none of them is rendered as an empty list.
 
 Identity here is a **lifetime descriptor**, not a pid — so a process that exits leaves a
 tombstone, and the process that inherits its pid is a different place. `follow parent`,
-`follow children`, `follow socket :443`. See [Spatial Navigation](Spatial-Navigation).
+`follow children`, `follow socket :8080` (from a process that holds that socket). See [Spatial Navigation](Spatial-Navigation).
 
 ---
 

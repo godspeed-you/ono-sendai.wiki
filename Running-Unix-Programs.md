@@ -17,9 +17,13 @@ A head containing `/` is a path and is never searched on `PATH`, exactly as ever
 `exec:name` forces the `PATH` lookup when a native command would otherwise claim the word:
 
 ```text
-exec:sort < unsorted.txt
+exec:sort unsorted.txt      # the program on PATH
 ono:sort                    # the transform, forced the other way
 ```
+
+Hand `sort` its file as an argument: a redirected `sort < file`, with or without `exec:`, is
+refused with a parse error (E0001) in this build, because `sort` is read as an expression-mode
+head before the prefix is considered. `cat unsorted.txt | sort` works too.
 
 Before spawning, Ono looks at the file: a `#!` line or ELF magic goes straight to the kernel,
 text without a shebang goes through `/bin/sh` (as `execvp` would), and a binary that is neither
@@ -77,18 +81,24 @@ less /var/log/syslog
 ```
 
 `kill %1` signals a job by its number, and a pipeline with native stages can be backgrounded
-like any other — it shows up in `jobs` and in `get job` as a `native` job:
+like any other — it shows up in `jobs` and in `get job` as a `native` job, and `kill %N` ends
+that one too:
 
 ```text
-local://~ > sleep 30 &; kill %1; jobs
+local://~ > sleep 30 &
 [%1]
+local://~ > kill %1
+local://~ > jobs
 [%1] done /usr/bin/sleep 30
 
 local://~ > get process | count &; get job | select id kind state
 [%1]
 ID  KIND    STATE
-1   native  running
+ 1  native  running
 ```
+
+The job table learns of the signal's effect a moment later: written on one line,
+`sleep 30 &; kill %1; jobs` can still show the job as `running`.
 
 There is no `wait` builtin; `fg %N` brings a job forward and collects it.
 
@@ -112,9 +122,25 @@ For the whole session, `set env FOO = bar`.
 
 ## What text does when it arrives
 
-External stdout enters the value system as bytes, and undecodable bytes are never lost. Text
-from a foreign program is *text* — Ono will not invent a schema out of somebody's stdout. When
-you want structure, you ask for it:
+External stdout enters the value system as bytes, and undecodable bytes are never lost. Ono
+guesses no schema out of somebody's stdout. What it does know is a short list of familiar tools
+whose machine-readable forms are documented: `ps`, `df`, `stat`, `find`, `ss`, `ip`, `lsblk`,
+`findmnt`, `lsns`, `lsof`, `journalctl`, `systemctl`, `git status`, `git log` and `curl`. When a
+typed stage follows one of them, its declared adapter rewrites the invocation into that form and
+decodes the records:
+
+```text
+local://~ > df | take 2
+SOURCE     TYPE         SIZE        USED  AVAILABLE  TARGET
+tmpfs      tmpfs   12.16 GiB    3.21 MiB  12.16 GiB  /run
+/dev/sda2  ext4   195.27 GiB  105.23 GiB  80.80 GiB  /
+```
+
+Printed straight to the terminal, `df` renders the same records as a table. Before a
+byte-reading program like `grep`, or redirected into a file, it writes its usual text. `raw df`
+guarantees the bytes, `adapt df` demands the records or fails, and
+`explain df | …` shows the rewritten argv. [External Command Adapters](External-Command-Adapters)
+has the details. For every other program you ask for structure yourself:
 
 ```text
 curl -s https://example.com/api | from json | where status == "open"

@@ -1,8 +1,8 @@
 # Trace and the Graph
 
 `trace` is the command that looks most like science fiction and is the least willing to make
-anything up. Every edge came from a real observation, and the ones that were inferred rather
-than observed say so.
+anything up. Every edge came from a real observation, and an edge that was only inferred says
+so.
 
 **`trace` versus `follow` and `map`.** They read the same relationships and answer different
 questions. `trace` produces a *graph value* rooted at one object, for a pipeline to consume.
@@ -26,42 +26,58 @@ the shape of it, `map`. See [Spatial Navigation](Spatial-Navigation) and [The Ma
 ```text
 local://~ > trace process 1
 process/1 systemd
-+-- child -> process/401 systemd-journal
-+-- child -> process/1177 avahi-daemon
-|   +-- child -> process/1250 avahi-daemon
++-- child -> process/449 systemd-oomd
 |   +-- parent -> process/1 systemd (already shown)
++-- child -> process/454 systemd-udevd
+|   +-- parent -> process/1 systemd (already shown)
+…
 
 local://~ > trace process 1 --depth 1
+process/1 systemd
++-- child -> process/449 systemd-oomd
++-- child -> process/454 systemd-udevd
+…
 local://~ > get process | where name == "sshd" | trace process
 local://~ > trace service ssh.service
 local://~ > get socket 22 | trace socket
 local://~ > trace file /dev/null
 /dev/null
-+-- holder -> process/5843 dbus-daemon
-|   +-- parent -> process/5821 systemd
++-- holder -> process/2079 dbus-daemon
+|   +-- parent -> process/2057 systemd
+…
 
 local://~ > trace user root
 root
 +-- runs -> process/1 systemd
+…
 
 local://~ > trace mount /
 /
 +-- backed-by -> /dev/sda2
 +-- filesystem -> filesystem/5d6c1406-0b18-4cb7-8f0b-2a6aec04847e
-+-- root -> process/5843 dbus-daemon
++-- root -> process/2079 dbus-daemon
+…
 
 local://~ > trace interface lo
 lo
 +-- route -> route/local
 |   +-- via -> lo (already shown)
+…
 +-- neighbor -> neighbor/0.0.0.0
+…
 ```
 
 `--depth <int>` limits the hops on `trace process` and `trace service`; the other targets take
 no depth and stop at the graph's own limits. `--relations <list>` restricts the edge kinds.
-Cycles are marked `(already shown)` instead of looping forever. A file nobody holds open
+Cycles are marked `(already shown)` and never loop. A file nobody you can see holds open
 (`trace file /etc/hostname`) is a graph of one node and no edges — which is the answer, not a
-failure.
+failure. The graph does add a `failures` entry, because the processes you may not inspect could
+hold it:
+
+```text
+local://~ > trace file /etc/hostname | to json
+… "ono.graph.failures":[{"code":"Ono-Sendai-E0302","name":"io.permission_denied","kind":"permission","message":"172 process(es) did not let their open files be read","target":null,"source":null,"help":"holders of this file may be among them; running with more privilege would show them",…}] …
+```
 
 `trace process 1 | view tree` gives you the same graph with arrow keys, and the node you leave
 on becomes `@`.
@@ -102,33 +118,30 @@ a mount's propagation peers, and a container's namespaces, cgroups, mounts and p
 ## Exact versus inferred
 
 Every edge carries a `confidence`. `exact` means the provider observed the relationship at
-query time — a process's open sockets came from `/proc/<pid>/fd` and the socket inode table,
-not from a heuristic. `inferred` would mean something like "these two services probably talk,
+query time — a process's open sockets came from `/proc/<pid>/fd` and the socket inode table, and
+no heuristic was involved. `inferred` would mean something like "these two services probably talk,
 based on traffic", and the renderer is required not to draw it as though it were certain.
 
 Everything in this build is `exact`, because everything in this build comes from the kernel.
-That is a deliberately small set of relationships, honestly labelled, rather than a large one
-that occasionally lies.
+That is a deliberately small set of relationships, honestly labelled; a large one that
+occasionally lies would be worth less.
 
 ## Truncation and failure are values, not silence
 
 ```text
-"ono.graph.truncation": {
-  "depth_limit": 3,
-  "node_limit": 256,
-  "unexpanded": 1130,
-  "message": "truncated at depth limit 3 and node limit 256: 1130 object(s) not expanded"
-}
+local://~ > trace process 1 | to json
+[{"ono.graph.truncation":{"depth_limit":3,"node_limit":256,"unexpanded":544,"message":"truncated at depth limit 3 and node limit 256: 544 object(s) not expanded"}, …
 ```
 
 The graph tells you it stopped and how much it did not look at. Likewise, what it could not
 read:
 
 ```text
-"ono.graph.failures": [
-  {"error": {"code": "io.permission_denied", "message": "/proc/1/fd: Permission denied"}}
-]
+"ono.graph.failures":[{"code":"Ono-Sendai-E0302","name":"io.permission_denied","kind":"permission","message":"/proc/1/fd: Permission denied (os error 13)","target":"/proc/1/fd","source":null,"help":null,"retryable":false,"span":null,"metadata":{}}, …]
 ```
+
+Each entry is the error value itself, flat — the same shape a failed field or a `catch`
+binding has, so `code`, `name` and `kind` read the same everywhere.
 
 Run `trace process 1` as an ordinary user and you get the process tree but not the socket
 edges, because `/proc/1/fd` is not yours to read. The graph does not quietly shrink and pretend

@@ -40,7 +40,15 @@ get socket | where state == "listen" | count
 
 Keeps a value only when the predicate is exactly `true`; `false` and `null` both exclude it. If
 a predicate raises an error, the value is excluded *and* the error is reported — never a quiet
-non-match.
+non-match. Values excluded because the answer was unknown are counted, and the count arrives on
+stderr after the result:
+
+```text
+local://~ > get socket | where state == "listen" | count
+note: 9 values excluded because the condition could not be decided on them (spec §10.5)
+VALUE
+80
+```
 
 ## `select`
 
@@ -55,7 +63,7 @@ form more often than you would guess, because two paths that end in the same wor
 
 ```text
 local://~ > get process | select pid name user.name
-ono: Ono-Sendai-E0202 ono.selection/1 declares `name` twice
+ono: Ono-Sendai-E0202 type.unknown_field ono.selection/1 declares `name` twice
 ```
 
 ## `sort`
@@ -80,9 +88,8 @@ Bounded: it has to see the end of the input.
 ```text
 local://~ > get process | group state
 KEY       COUNT
-sleeping    364
-idle         74
-running       2
+sleeping    194
+idle         72
 ```
 
 Returns Group records, not preformatted headings — so you can keep piping.
@@ -130,7 +137,7 @@ VALUE
 
 local://~ > get process | each memory | reduce ($acc + @) --initial 0B
 VALUE
-18.45 GiB
+4.58 GiB
 ```
 
 `$acc` is the accumulator, `@` the current value. `--initial` seeds it; without one the first
@@ -143,11 +150,11 @@ system doing its job even when it feels pedantic at 2am.
 ```text
 local://~ > get process | count
 VALUE
-439
+266
 
 local://~ > get process | take 3 | measure memory
 COUNT  SUM        MEAN      MIN  MAX
-    3  16.88 MiB  5.63 MiB  0 B  16.88 MiB
+    3  17.82 MiB  5.94 MiB  0 B  17.82 MiB
 ```
 
 `measure` yields typed values, not formatted strings — the table is just how they look.
@@ -160,7 +167,7 @@ to json | to yaml | to csv | to text | to bytes
 
 ```text
 get process | take 2 | select pid name | to json
-[{"name":"systemd","pid":1},{"name":"kthreadd","pid":2}]
+[{"pid":1,"name":"systemd"},{"pid":2,"name":"kthreadd"}]
 
 get process | take 2 | select pid name | to csv
 pid,name
@@ -176,14 +183,18 @@ of canonical values:
 
 ```text
 local://~ > get process | take 1 | select memory | to json
-[{"memory":18104320}]
+[{"memory":18685952}]
 local://~ > get process | take 1 | select memory | to json --human
-[{"memory":"17.27 MiB"}]
+[{"memory":"17.82 MiB"}]
 ```
+
+Keys follow the schema's field order — for a `select`, the order you wrote. Note that `to json`
+gathers its whole input before it writes the array, so on a long or endless stream bound it
+with `take` first.
 
 What `to` emits is the *interop* encoding: plain fields, no schema id, no provenance block.
 `1.20 GiB` becomes the integer `1288490188`, a duration becomes a canonical string, bytes and
-non-UTF-8 paths hex-encode rather than being lost. That makes `to json` deliberately one-way:
+non-UTF-8 paths hex-encode, so nothing is lost. That makes `to json` deliberately one-way:
 the data survives, the Ono-ness does not. Provenance stays reachable through `inspect`.
 
 ## `from` — entering Ono
@@ -214,31 +225,44 @@ format table | format list | format tree | format raw | format hex
 local://~ > get process | take 1 | format list
 pid    1
 name   systemd
-cpu    3.1003336389123417
+cpu    0.6%
+memory 17.82 MiB
+user   root
 
 local://~ > get process | take 1 | format tree
 ono.process/1
 +-- pid: 1
 +-- ppid: null
++-- name: systemd
+…
 ```
 
-`format raw` prints the value's own compact form (`ono.process/1 {pid: 1, started: …}`), and
-`format hex` is a hex dump — of *bytes*, so `echo hi | format hex` works and
-`get process | format hex` correctly refuses.
+`format list` shows the same columns as the table, rendered the same way: a `ref` to a user is
+the name it resolves to, and `cpu` is a percentage. `format tree` shows every field with its
+full value, references opened up. `format raw` prints the value's own compact form
+(`ono.process/1 {pid: 1, started: 2026-10-01T07:02:54.28Z}`), and `format hex` is a hex dump —
+of *bytes*, so `echo hi | format hex` works and `get process | format hex` refuses every record
+with `type.mismatch: a record has no raw byte form`.
 
 Options: `--columns pid name`, and `--max-rows N`, which truncates visibly:
 
 ```text
 local://~ > get process | take 3 | format table --max-rows 1
 PID  NAME      CPU     MEMORY  USER
-  1  systemd  null  17.27 MiB  ono.user/1 {uid: 0}
+  1  systemd  0.6%  17.82 MiB  root
 ... 2 more
 ```
 
 Without `--max-rows` the table reads `render.table.max_rows` (default 1000; see
 [Configuration](Configuration)). `format` never changes the values; it only decides how they
-look. There is no `format json` —
-serialising is `to`'s job, and the error message says so.
+look. There is no `format json` — serialising is `to`'s job, and the error message lists what
+`format` does know:
+
+```text
+local://~ > get process | format json
+ono: Ono-Sendai-E0201 type.mismatch `format` has no `json`
+  `format` knows table, list, tree, raw, hex
+```
 
 ## `view` — browse it
 
@@ -300,8 +324,9 @@ daemon  1  1
 
 The right side is a `$variable` or a parenthesised pipeline, `--on` names the key read on both
 sides, and `--kind` is `inner` (default), `left`, `right` or `outer`. Each row is an
-`ono.join/1` record — `key`, `left`, `right` — rather than a flat merge, so no field-collision
-rule is frozen before a use case justifies one; reach into `left.` and `right.` with `select`.
+`ono.join/1` record — `key`, `left`, `right` — and deliberately no flat merge, so no
+field-collision rule is frozen before a use case justifies one; reach into `left.` and `right.`
+with `select`.
 The key must exist on both sides: joining processes to sockets `--on pid` reports
 `no field pid on this record` for `ono.socket/1` (the process lives under `socket.process`).
 
@@ -335,6 +360,10 @@ VALUE
 local://~ > get filesystem | diff (get filesystem) | count
 VALUE
 2
+local://~ > get filesystem | diff (get filesystem) | select change key
+CHANGE   KEY
+changed  [null, none]
+removed  [null, none]
 ```
 
 Those two rows are the `none`-source filesystems, which have no uuid and no distinguishing

@@ -19,14 +19,14 @@ An interactive session opens by describing where you are, before the first promp
 
 ```text
 $ ono
-Ono-Sendai/0.4.0  local  linux/x86_64
+Ono-Sendai/0.6.2  local  linux/x86_64
 SYSTEM / PC12-Ubuntu   local
 
  exits
    COMPUTE        4
    NETWORK        7
    STORAGE        4
-   CONTAINERS     6
+   CONTAINERS     0
    IDENTITY       3
    DEVICES        215
 
@@ -39,8 +39,8 @@ That block is not a special startup renderer. It is literally `look`, run once t
 ordinary renderer, which is why it cannot drift from what `look` says later (ADR-0175). Turn it
 off with `spatial.startup_horizon = false`.
 
-Nothing spatial is printed where there is no terminal. A script's streams carry only what the
-script asked for.
+The horizon is printed when `ono` starts with standard input on a terminal. Nothing spatial is
+printed for a script or `-c`: their streams carry only what the script asked for.
 
 ## The topology
 
@@ -66,20 +66,20 @@ local/compute://~ > look
 COMPUTE / PC12-Ubuntu   local/compute
 
  exits
-   processes      733
-   services       603
+   processes      261
+   services       585
    jobs           0
    cgroups        unsupported — no provider answers for cgroups
 
- landmarks
-   ono            high cpu — cpu 142%
-   rustc          high cpu — cpu 87%
-   sleep          recently changed — started 2026-08-29T18:30:27.99Z
+ 796 more neighbours not shown — `near` lists them
 ```
+
+(When something on the machine is busy, a `landmarks` block follows the exits — `high cpu`,
+`recently changed` and the rest of the vocabulary below.)
 
 Three things to read here.
 
-**Exits are counted, not listed.** `processes 733` is an exit with 733 things behind it.
+**Exits are counted, not listed.** `processes 261` is an exit with 261 things behind it.
 `look --all` fills each group's `members` instead of leaving it null — visible through
 `look --all --json`; the text rendering still shows the counts, and drops the
 "N more neighbours not shown" line.
@@ -92,7 +92,30 @@ them the same way. See *Permissions are honest* below.
 each threshold is a setting (`spatial.landmarks.*` — see [Configuration](Configuration)).
 
 `look --changes 2m` adds what moved in that window; without a duration it uses
-`spatial.look.change_window` (5m). `look --json` gives you the whole `ono.place-view/1`
+`spatial.look.change_window` (5m). The section reports what was observed, and it says `empty` —
+"nothing changed" — only where something was watching the whole window. With the recorder off,
+the session alone cannot prove that nothing happened, so the answer is `unknown`:
+
+```text
+local://~ > look --changes 2m
+SYSTEM / PC12-Ubuntu   local
+
+ exits
+   COMPUTE        4
+   NETWORK        7
+   STORAGE        4
+   CONTAINERS     0
+   IDENTITY       3
+   DEVICES        214
+
+ changed
+   unknown
+
+ 198 more neighbours not shown — `near` lists them
+```
+
+`start recorder` gives `look --changes` a source that can; see
+[Time and History](Time-and-History). `look --json` gives you the whole `ono.place-view/1`
 document:
 
 ```text
@@ -118,7 +141,12 @@ local/directory//etc:///etc > look
    children       241
    mount          1
    openers        unknown — available on request
+   owner          unknown — available on request
 ```
+
+`available on request` marks an exit that is expensive to count, so `look` leaves it until you
+ask with `near`. For `owner` the answer is honest about a gap as well: no provider resolves a
+directory's owner as a place yet (issue #206).
 
 ## `near` — what is next to me
 
@@ -164,20 +192,20 @@ ono: Ono-Sendai-E1004 spatial.no_relation `compute` is a canonical child, not a 
 ```
 
 `follow` is not a fuzzy jump. Where a relation reaches more than one neighbour it refuses and
-lists the candidates rather than guessing:
+lists the candidates, with no guess:
 
 ```text
 local://~ > jump process/1
 local/process/systemd://~ > follow children
-ono: Ono-Sendai-E1002 spatial.ambiguous_selector `children` reaches 43 places:
-  systemd-journal  ono:lifetime:7163d0a81170e07a032e143f62f65fd3
-  systemd-oomd     ono:lifetime:9f9fdda871375d5b3401da8434ae9530
+ono: Ono-Sendai-E1002 spatial.ambiguous_selector `children` reaches 37 places:
+  systemd-oomd  ono:lifetime:bc08d95c74a22ee73db55c1e9d9be250
+  systemd-udevd  ono:lifetime:75363db5ee86efab93e952492f1c5eca
   …
-  name which one — `follow children <selector>` — or list them with `near children`
+  name which one — `follow children <selector>` — or list them with `near children` (spec v0.4 §6.4, §29.3)
 ```
 
-Narrow it with a selector: `follow socket :443` reaches the listener `127.0.0.1:443` and not
-the connection that merely ends there — an exact name outranks an alias, an alias outranks
+Narrow it with a selector: from a process that listens on a port, `follow socket :8080` reaches
+the listener `127.0.0.1:8080` and skips the connections that merely end there — an exact name outranks an alias, an alias outranks
 containment, and among equals the shorter name is the more specific.
 
 **A script never gets a picker.** Ambiguity is deterministic and fails. That rule is why a
@@ -211,7 +239,13 @@ persisted across restarts by default — `spatial.trail.persist` exists and is o
 and because a stale identity is worse than no identity.
 
 `back` with nothing behind it is `Ono-Sendai-E1006 spatial.history_empty`; `up` at the root is
-`E1005 spatial.no_parent`. Neither is a silent no-op.
+`E1005 spatial.no_parent`. Neither is a silent no-op:
+
+```text
+local://~ > back
+ono: Ono-Sendai-E1006 spatial.history_empty this session has not moved yet, so there is nowhere to go back to
+  `up` moves to the canonical parent instead, which is a different question (spec v0.4 §6.6, §40)
+```
 
 ## `jump` and pins — moving without adjacency
 
@@ -231,11 +265,15 @@ Pins are your own landmarks, and unlike the trail they **do** persist:
 ```text
 local://~ > jump process/1
 local/process/systemd://~ > pin --name init
+NAME     SPATIAL_TYPE  PLACE_PATH               FRESHNESS
+systemd  Process       local/compute/processes  fresh
 local/process/systemd://~ > home
 local://~ > jump @init
 local/process/systemd://~ > trail --compact
 local > compute > processes > systemd
 ```
+
+`pin` answers with the place it pinned, as a row.
 
 `unpin <name>` removes one; `unpin` alone removes the pin on the current place. A pinned place
 shows up as a `user pinned` landmark in `look`.
@@ -290,20 +328,18 @@ local://~ > get user root | enter
 local/user/root://~ >
 ```
 
-What cannot become a place is raw bytes, and the refusal says so rather than parsing something
-hopeful:
+What cannot become a place is raw bytes, and the refusal says so and parses nothing:
 
 ```text
 local://~ > echo hello | enter
-ono: Ono-Sendai-E1003 spatial.not_enterable `bytes` is not a place: raw command output has no
-  spatial identity (spec v0.4 §37.2)
-  an adapted command answers with typed objects one of which can be entered —
-  `ip link | where name == "lo" | enter` — where `raw` deliberately keeps the bytes
+ono: Ono-Sendai-E1003 spatial.not_enterable `bytes` is not a place: raw command output has no spatial identity (spec v0.4 §37.2)
+  an adapted command answers with typed objects one of which can be entered — `ip link | where name == "lo" | enter` — where `raw` deliberately keeps the bytes (spec v0.3 §1.17)
 ```
 
 That last line is the v0.3 adapter layer and the v0.4 spatial layer agreeing with each other:
 an *adapted* `ip link` produces typed objects that reconcile to the same place the native
-provider knows, while `raw ip link` stays bytes and stays out of the index.
+provider knows, while `raw ip link` stays bytes and stays out of the index. See
+[External Command Adapters](External-Command-Adapters).
 
 ## Identity survives pid reuse
 
@@ -313,25 +349,34 @@ thing you actually want: a process you visited that then exits becomes a **tombs
 replacement process that inherits its pid is a *different place*.
 
 ```text
-local://~ > jump process/2655473
-local/process/sleep://~ > look
-sleep / PC12-Ubuntu   local/process/sleep
+local://~ > jump process/916969
+local/process/tail://~ > kill process 916969 | count
+VALUE
+1
+local/process/tail://~ > look
+tail / PC12-Ubuntu   local/process/tail
  tombstone — exited 0s ago
 
  exits
    user           1
    children       0
-   sockets        unknown — /proc/2655473/fd: No such file or directory (os error 2)
+   parent         0
+   cgroup         0
+   namespaces     0
+   service        0
+   sockets        unknown — /proc/916969/fd: No such file or directory (os error
+   endpoints      unsupported — no provider answers for the `endpoints` of a Pro
+   container      0
+   files          unknown — /proc/916969/fd: No such file or directory (os error
+…
 ```
 
 A tombstone is visibly distinct from a place that never existed, keeps its trail record, and
-refuses traversal:
+refuses traversal. Caught in a script, the refusal reads:
 
 ```text
-local/process/sleep://~ > follow children
-ono: Ono-Sendai-E1007 spatial.destination_gone destination no longer exists: `sleep` ended 0s ago
-  a tombstone keeps the place and its trail record; it does not accept actions that need the
-  object to be there (spec v0.4 §10.3, §40)
+local/process/tail://~ > try { follow children } catch e { echo $e }
+spatial.destination_gone: destination no longer exists: `tail` ended 78ms ago
 
 local://~ > enter process/4000000
 ono: Ono-Sendai-E1001 spatial.not_found no place is called `process/4000000`
@@ -362,21 +407,27 @@ They stay distinct, always. `files — permission denied for 14 process FDs` and
 different facts, and denied is never rendered as an empty collection:
 
 ```text
-local://~ > jump process/1
+local://~ > jump process/1; look
 systemd / PC12-Ubuntu   local/process/systemd
 
  exits
-   children       43
+   children       37
    cgroup         1
    user           1
    parent         0
-   namespaces     permission denied — /proc/1/ns/pid: Permission denied (os error 13)
+   namespaces     permission denied — /proc/1/ns/pid: the kernel named no pid na
    service        0
-   sockets        permission denied — /proc/1/fd: Permission denied (os error 13)
-   endpoints      unsupported — no provider answers for the `endpoints` of a Process
+   sockets        permission denied — /proc/1/fd: Permission denied (os error 13
+   endpoints      unsupported — no provider answers for the `endpoints` of a Pro
    container      0
-   files          permission denied — /proc/1/fd: Permission denied (os error 13)
+   files          permission denied — /proc/1/fd: Permission denied (os error 13
+
+ 29 more neighbours not shown — `near` lists them
 ```
+
+The exit lines are cut at a fixed width; the namespace reason in full is
+`/proc/1/ns/pid: the kernel named no pid namespace for this process` — a namespace link is
+readable only for a process you may inspect, and pid 1 is not one.
 
 Two more rules that follow from this: a reference field a provider left null is **not** an exit
 with zero things behind it, and **navigation never escalates privilege**. Standing somewhere
@@ -412,8 +463,8 @@ announced in plain text — never implicit:
 
 ```text
 local://~ > link host testbox --transport local
-linked testbox (local): job link host host-key process signal file dir user group env …
-local://~ > jump testbox
+linked testbox (local): job link host host-key client-key process signal file dir user group env …
+local://~ > jump testbox; look
 ono: crossed the link `testbox`; this place is remote, on host testbox
 testbox / testbox   testbox
 
@@ -438,8 +489,8 @@ Three deliberate decisions (ADR-0124), and they are the ones most likely to surp
 | `find` | findutils, unchanged | the spatial search is `find place`, beside `find file` |
 | `map` | the spatial command | there is no `map(1)` to collide with |
 
-`look` shadowing util-linux `look(1)` is why switching the layer off is a *refusal* rather than
-an absence — see below.
+`look` shadowing util-linux `look(1)` is why switching the layer off is a *refusal*, never an
+absence — see below.
 
 ## Switching it off
 
@@ -454,12 +505,31 @@ ono: Ono-Sendai-E1009 spatial.unsupported `look` is a spatial command and `spati
 ```
 
 So a script can branch on the configuration — `try { look } catch e { $e.name }` reads
-`spatial.unsupported` — instead of guessing from a missing command. The setting is read live, so
+`spatial.unsupported` — and nothing has to be guessed from a missing command. The setting is read live, so
 it takes effect on the very next statement. Everything else keeps working: the whole typed
 pipeline, and the external `look` on `$PATH`.
 
 With the layer off, the v0.2 `enter <target>` still pushes its context frame and no longer moves
 the place, and `cd` synchronises nothing. A place nothing will answer for is not a place.
+
+## Places in time
+
+The session has a time coordinate beside its place. `at -10m` moves it, and `look`, `near`,
+`map`, `find place`, `enter`, `follow`, `jump` and `up` then answer from what was recorded at
+that instant — an exit that only exists today does not appear, and a place that did not exist
+then says so. `now` returns. The prompt carries the instant and a word for how complete the
+reconstruction is:
+
+```text
+local://~ > at -2s
+@09:03:13 [PAST?]  -2s
+coverage partial
+```
+
+`[PAST?]` means partial: some of what you are about to read is unknown, and it will say which.
+Where nothing recorded the instant, `at` refuses with `temporal.not_recorded` (E1302) and leaves
+you in the present. Mutations are refused while you stand in the past.
+[Time and History](Time-and-History) has the rest.
 
 ## How this relates to the context stack
 

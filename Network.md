@@ -1,7 +1,9 @@
 # Network
 
 Sockets, interfaces, routes and neighbours, straight from netlink and `sock_diag`. No `ss`
-output was parsed in the making of this page.
+output was parsed in the making of this page. (If your fingers type `ss -tln` or `ip a` anyway,
+their adapters answer with the same `ono.socket/1` and `ono.interface-address/1` records; see
+[External Command Adapters](External-Command-Adapters).)
 
 | Command | Status | Notes |
 |---|---|---|
@@ -16,7 +18,7 @@ output was parsed in the making of this page.
 | `watch interface`, `watch route` | works | rtnetlink subscription, snapshots and changes |
 | `trace interface`, `trace route` | works | routes, neighbours, bound sockets; via |
 | `enter interface`, `enter socket` | works | object contexts |
-| `resolve dns` | works | the system resolver (`--server` is refused) |
+| `resolve dns` | works | the system resolver, or one nameserver with `--server` |
 | `test port` | works | a TCP probe with timing and error |
 | `stop socket`, `set/add/remove interface`, `start/stop interface`, `add/remove/set route` | works | over rtnetlink / sock_diag; need `CAP_NET_ADMIN` |
 
@@ -25,18 +27,28 @@ output was parsed in the making of this page.
 ```text
 local://~ > get socket --listening | select local.port protocol state | take 5
 PORT  PROTOCOL  STATE
+53    tcp       listen
+9510  tcp       listen
+8080  tcp       listen
 631   tcp       listen
 22    tcp       listen
-8080  tcp       listen
-8082  tcp       listen
-6557  tcp       listen
 ```
 
 Options: `--listening`, `--protocol <string>`, `--resolve` (reverse-resolve peer names — off by
 default, because the result is derived data and resolution can block). The selector is a port.
 
-An important rendering note: `local` and `remote` are `ref<ono.endpoint/1>` values, and a table
-shows a ref as `ono.endpoint/1 {}` rather than as `:5432`. Reach through it in `select`:
+`local` and `remote` are `ref<ono.endpoint/1>` values, and a table shows them inline with the
+fields they carry:
+
+```text
+local://~ > get socket --listening | select local protocol state | take 3
+LOCAL                             PROTOCOL  STATE
+{address: 127.0.0.53, port: 53}   tcp       listen
+{address: 0.0.0.0, port: 9510}    tcp       listen
+{address: 127.0.0.1, port: 8080}  tcp       listen
+```
+
+Reach through them in `select` and `sort` when you want one part:
 
 ```text
 get socket --listening | select local.port protocol state
@@ -54,10 +66,14 @@ PORT  PROTOCOL  STATE
 22    tcp       listen
 
 local://~ > get socket | where local.port == 22 | select local.port protocol state
+note: 824 values excluded because the condition could not be decided on them (spec §10.5)
 PORT  PROTOCOL  STATE
 22    tcp       listen
 22    tcp       listen
 ```
+
+The note counts the sockets that have no port to compare — Unix sockets, mostly — so the
+predicate was unknown for them. It goes to stderr and never into the data.
 
 `port` is a semantic scalar, and it compares against an integer — `where port > 1000` and
 `where local.port == 22` are ordinary comparisons, not type errors. A field the endpoint does
@@ -67,11 +83,12 @@ not have is still refused before anything is enumerated.
 
 ```text
 local://~ > get connection | where state == "established" | select {lport: local.port} {raddr: remote.address} {rport: remote.port} | take 4
+note: 1 value excluded because the condition could not be decided on it (spec §10.5)
 LPORT  RADDR          RPORT
-22     192.168.0.186  46692
-59944  34.107.243.93  443
-59958  34.107.243.93  443
-38658  160.79.104.10  443
+35172  160.79.104.10  443
+51500  160.79.104.10  443
+51512  160.79.104.10  443
+33078  2607:6bc0::10  443
 ```
 
 Two `.port` paths in one `select` collide on the field name `port`, which is why the record
@@ -81,10 +98,12 @@ literals are doing the renaming. See [Values and Types](Values-and-Types).
 
 ```text
 local://~ > get interface
-NAME             STATE    ADDRESSES                     MTU  MAC
-lo               unknown  [127.0.0.1/8, ::1/128]      65536  null
-eth0             up       [192.168.0.167/24, fd3f:…]   1500  00:15:5d:00:2a:00
-docker0          down     [172.17.0.1/16, fe80::24c…]  1500  26:c8:33:05:da:b9
+NAME             STATE    ADDRESSES                       MTU  MAC
+lo               unknown  [127.0.0.1/8, ::1/128]        65536  null
+eth0             up       [192.168.0.167/24, fd3f:1...   1500  00:15:5d:00:2a:00
+br-18ed4cf7a14b  down     [172.18.0.1/16]                1500  d2:34:f3:7e:f1:88
+br-402b5cc754a0  down     [172.19.0.1/16]                1500  c2:22:25:40:3b:2d
+docker0          down     [172.17.0.1/16, fe80::483...   1500  4a:39:c1:c2:eb:c4
 ```
 
 Addresses are a list of `ipnetwork` values, not a string you have to split.
@@ -99,15 +118,17 @@ get interface | inspect            # counters, flags, everything netlink offered
 
 ```text
 local://~ > get route | take 4
-DESTINATION     GATEWAY      INTERFACE        METRIC  PROTOCOL
-null            192.168.0.1  eth0                100  dhcp
-172.17.0.0/16   null         docker0            null  kernel
-192.168.0.0/24  null         eth0                100  kernel
+DESTINATION    GATEWAY      INTERFACE        METRIC  PROTOCOL
+null           192.168.0.1  eth0                100  dhcp
+172.17.0.0/16  null         docker0            null  kernel
+172.18.0.0/16  null         br-18ed4cf7a14b    null  kernel
+172.19.0.0/16  null         br-402b5cc754a0    null  kernel
 
 local://~ > get neighbor | take 3
-ADDRESS       MAC                INTERFACE  STATE
-192.168.0.63  0e:37:0a:5a:f5:03  eth0       stale
-192.168.0.1   1c:ed:6f:3f:75:12  eth0       reachable
+ADDRESS        MAC                INTERFACE  STATE
+192.168.0.186  34:f3:9a:4a:8e:3b  eth0       stale
+192.168.0.73   02:cd:5d:91:8b:8a  eth0       stale
+192.168.0.147  1c:86:9a:31:70:d6  eth0       stale
 ```
 
 A `null` destination is the default route. `get route --table <name>` reads another routing
@@ -129,22 +150,31 @@ NAME       TYPE  ADDRESS
 localhost  A     127.0.0.1
 
 local://~ > resolve dns 127.0.0.1 | select type name address | to json
-[{"address":"127.0.0.1","name":"localhost","type":"PTR"}]
+[{"type":"PTR","name":"localhost","address":"127.0.0.1"}]
+
+local://~ > resolve dns example.com --server 1.1.1.1 --type A
+NAME         TYPE  ADDRESS
+example.com  A     172.66.147.243
+example.com  A     104.20.23.154
+
+local://~ > resolve dns localhost --server 1.1.1.1
+ono: Ono-Sendai-E0301 io.not_found 1.1.1.1 answered NXDOMAIN for `localhost`
+  the nameserver states that the name does not exist
 
 local://~ > test port 127.0.0.1 22
 HOST       PORT  PROTOCOL  REACHABLE  DURATION  ERROR
-127.0.0.1    22  tcp       true          143us  null
+127.0.0.1    22  tcp       true          112us  null
 
 local://~ > test port 127.0.0.1 1
 HOST       PORT  PROTOCOL  REACHABLE  DURATION  ERROR
-127.0.0.1     1  tcp       false          74us  Connection refused (os error ...
+127.0.0.1     1  tcp       false          98us  Connection refused (os error ...
 ```
 
 `resolve dns <name|address> [--type A|AAAA|…]` asks the resolver every program on this machine
-uses — `resolv.conf` and NSS — and an address performs a reverse lookup. `--server <ip>` is
-declared and refused honestly as `provider.unsupported` (E0402): a DNS client that talks to a
-particular nameserver is on the board, not in this build. A name nothing answers to is a
-structured error, not an empty list.
+uses — `resolv.conf` and NSS — and an address performs a reverse lookup. `--server <ip>` skips
+all of that and asks one nameserver directly, with Ono's own DNS client; that is how you compare
+what the local resolver says against what the outside world says. A name nothing answers to is a
+structured error naming who said so, never an empty list.
 
 `test port <host> <port> [--timeout] [--protocol]` is a TCP connect with timing. A closed port
 is `reachable: false` with the error text in the row and exit status **0** — the probe answered;
@@ -154,11 +184,14 @@ it is the port that did not.
 
 ```text
 local://~ > add route 10.99.0.0/24 --gateway 127.0.0.1 --interface lo | to json
-[{"changed":false,"error":{"code":"Ono-Sendai-E0302","help":"NETLINK_ROUTE needs CAP_NET_ADMIN
-for this; `explain` reports the privilege a command needs before it runs", …,
-"name":"io.permission_denied", …},"operation":"ono.route.add","status":"failed",
-"target":"ono.route/1[10.99.0.0/24]"}]
+[{"target":"ono.route/1[10.99.0.0/24]","operation":"ono.route.add","status":"failed","changed":false,
+"message":"the kernel refused the netlink request: operation not permitted (EPERM)",
+"error":{"code":"Ono-Sendai-E0302","name":"io.permission_denied","kind":"permission", …,
+"help":"NETLINK_ROUTE needs CAP_NET_ADMIN for this; `explain` reports the privilege a command needs before it runs", …},
+"duration":"389102ns"}]
 ```
+
+(One line of JSON, wrapped here.)
 
 `add/remove/set route`, `add/remove/set interface`, `start/stop interface` and `stop socket`
 are real requests over rtnetlink and `sock_diag`. Unprivileged, the kernel refuses each with
@@ -170,9 +203,52 @@ without a property is refused before anything is resolved (`name what should cha
 
 ```text
 local://~ > get socket --listening | take 1 | stop socket
-ono: Ono-Sendai-E0701 `stop socket` is destructive and was not confirmed
+ono: Ono-Sendai-E0701 safety.confirmation_required `stop socket` is destructive and was not confirmed
   nothing was changed. Write `stop socket --confirm` to act (spec §17.4)
 ```
+
+The route and interface write commands take `--dry-run`: the provider builds the netlink
+request, sends nothing, and answers `skipped` with what it would have done:
+
+```text
+local://~ > add route 10.99.0.0/24 --gateway 127.0.0.1 --interface lo --dry-run | select status message | to json
+[{"status":"skipped","message":"would add the route 10.99.0.0/24 via 127.0.0.1"}]
+```
+
+`plan` goes further and asks what the change would cut off. Put it in front of the same command:
+
+```text
+local://~ > plan stop interface eth0
+PLAN / ac27  rev 1  sealed
+
+intent
+  stop interface eth0
+…
+impact
+  direct        eth0
+  related       14 direct dependents
+  unknown       ? its `addresses`, its `routes`, eth0
+
+protection
+  UNPROTECTED !
+
+  by domain
+    network-runtime       no-recovery-required  COMPENSATABLE  ⇝
+    remote-system         compensate            UNPROTECTED    !
+…
+risk
+  HIGH
+…
+verification
+  interface eth0 state == down
+…
+PLAN NOT EXECUTED
+```
+
+When a connected remote link (`tcp` or `ssh` transport) leaves this host through the interface
+or route a plan touches, the plan says so as a CRITICAL risk naming the link — the change would
+cut the line you are standing on. [Changing Things](Changing-Things) explains plans,
+protection and approval.
 
 ## Watching
 
@@ -197,19 +273,29 @@ local://~ > trace socket --port 22
 tcp/:22
 
 local://~ > get connection | where state == "established" | take 1 | trace connection
-tcp/192.168.0.167:34352
-+-- owner -> process/8233 claude
-|   +-- parent -> process/8063 bash
+tcp/192.168.0.167:35172
++-- owner -> process/855671 2.1.286
+|   +-- parent -> process/4204 claude
+|   |   +-- parent -> process/3831 bash
+…
 
 local://~ > trace interface lo
 lo
 +-- route -> route/local
 |   +-- via -> lo (already shown)
+…
 +-- neighbor -> neighbor/0.0.0.0
++-- neighbor -> neighbor/2a02:3100:5d76:6b00:215:5dff:fe00:2a00
++-- neighbor -> neighbor/::1
++-- neighbor -> neighbor/ff02::16
++~~ bound -> tcp/:6556
+…
 
 local://~ > trace route 127.0.0.0/8
 route/local
 +-- via -> lo
+|   +-- route -> route/local (already shown)
+…
 ```
 
 `trace socket` and `trace connection` resolve a socket to its owning process, its service and
@@ -218,9 +304,16 @@ and no `owner` edge — `/proc/<pid>/fd` is not yours to read, and the graph rec
 `ono.graph.failures` instead of guessing. `trace interface` draws the routes, neighbours and
 bound sockets of an interface; `trace route <destination>` the interface it goes via. The
 route selector is a network, so the default route (destination `null`) is reached through the
-pipeline: `get route | where destination == null | take 1 | trace route`. One rough edge:
-`trace connection --remote <ip>` without a piped connection answers "no connection answers to
-``" instead of finding the connections to that peer.
+pipeline: `get route | where destination == null | take 1 | trace route`.
+
+`trace connection --remote <ip>` finds the connections to that peer by itself. Where there are
+none, it says so — with one cosmetic flaw, an empty name in the message:
+
+```text
+local://~ > trace connection --remote 203.0.113.9
+ono: Ono-Sendai-E0102 resolve.target_not_found nothing to trace: no connection answers to ``
+  `get connection` shows what exists
+```
 
 ## Standing inside an interface or a socket
 
@@ -232,11 +325,11 @@ VALUE
 local://interface/lo > leave
 local://~ > enter socket 22
 local://socket/0.0.0.0:22 > get socket | select local | to json
-[{"local":{"address":"0.0.0.0","host":null,"path":null,"port":22}},{"local":{"address":"::","host":null,"path":null,"port":22}}]
+[{"local":{"address":"0.0.0.0","port":22,"path":null,"host":null}},{"local":{"address":"::","port":22,"path":null,"host":null}}]
 ```
 
 `get route` inside an interface frame is `get route --interface lo`. A command the frame cannot
-narrow — `get socket` inside `enter interface lo` — is refused rather than widened. See
+narrow — `get socket` inside `enter interface lo` — is refused, never widened. See
 [Context and Navigation](Context-and-Navigation). `get host` and the host-probing family belong
 to [Remote Links](Remote-Links).
 
@@ -268,27 +361,31 @@ resolve dns example.com --type A
 ## The network as a place
 
 `enter network` stands you in the domain, and its exits are counted — including the ones nothing
-on this build can answer for, which stay visible rather than disappearing:
+on this build can answer for, which stay visible:
 
 ```text
 local://~ > enter network; look
 NETWORK / PC12-Ubuntu   local/network
 
  exits
-   interfaces     13
+   interfaces     5
    addresses      unsupported — no provider answers for addresses
-   routes         63
-   neighbors      81
-   listeners      98
-   connections    785
+   routes         30
+   neighbors      41
+   listeners      87
+   connections    754
    namespaces     unsupported — no provider answers for namespaces
 
  landmarks
-   0.0.0.0:22     public listener — listening on 0.0.0.0:22
+   2a02:3100:5f3a:cc00:1eed:6fff:fe3f:7512 failed — state failed
+   0.0.0.0:6556   public listener — listening on 0.0.0.0:6556
+   :::22          public listener — listening on :::22
+…
 ```
 
 `find place --where local.port == 8080` finds a listener without your knowing what serves it,
-and `follow` walks from there to the process, the service and the files it holds open. See
+and `follow process` walks from there to the process that holds it — where you may read that
+process's open files. See
 [Spatial Navigation](Spatial-Navigation).
 
 ---

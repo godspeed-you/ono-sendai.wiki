@@ -16,10 +16,10 @@ deliberately and everything is predictable; expect a table to be an API and you 
 `NO_COLOR` is honoured whenever it is set, whatever its value — the convention says so, and a
 capable terminal does not get to overrule someone who asked for plain output.
 
-The identity line (`Ono-Sendai/0.4.0  local  linux/x86_64`) is printed only when stdin and
-stdout are both terminals, and so is the spatial horizon that follows it. Neither appears for
-`-c`, for a script, or when output is redirected, which is what makes redirected output
-deterministic. The same rule governs `map`: text into a pipe, the full-screen view only at a
+The identity line (`Ono-Sendai/0.6.2  local  linux/x86_64`) and the spatial horizon that
+follows it belong to the interactive shell: they are printed when `ono` starts with standard
+input on a terminal. `-c` and scripts never print them, and neither does a session whose input
+is piped in, which is what keeps scripted output deterministic. The same rule governs `map`: text into a pipe, the full-screen view only at a
 real terminal — see [The Map](The-Map).
 
 ## The default table
@@ -29,18 +29,22 @@ columns:
 
 ```text
 local://~ > get process | take 2
-PID  NAME      CPU   MEMORY     USER
-1    systemd   null  16.88 MiB  ono.user/1 {uid: 0}
-2    kthreadd  null  0 B        ono.user/1 {uid: 0}
+PID  NAME       CPU     MEMORY  USER
+  1  systemd   0.6%  17.82 MiB  root
+  2  kthreadd  0.0%        0 B  root
 ```
 
-Two things to notice. Semantic scalars render as humans read them — `16.88 MiB`, `2h 00m`,
-`2026-08-18 11:00:30 +02:00` — while the underlying value stays exact. And a `ref<…>` renders
-as its schema and identity, which is honest but not pretty; reach through it when you want a
-name:
+Two things to notice. Semantic scalars render as humans read them — `17.82 MiB`, `0.6%`,
+`2h 00m`, `2026-08-18 11:00:30 +02:00` — while the underlying value stays exact: `cpu` is the
+float `0.5952…` underneath, and `to json` writes it so. And a `ref<…>` renders as the name it
+resolves to: the `USER` column says `root`, while the value in the pipe is still the whole
+`ono.user/1` reference, uid and all. `to json` or `format tree` shows it, and a path reaches
+into it:
 
 ```text
-get process | take 2 | select pid name {user: user.name}
+local://~ > get process | take 1 | select pid {uid: user.uid}
+PID  UID
+  1  0
 ```
 
 ### Truncation is always visible, and a narrow terminal stacks
@@ -48,24 +52,27 @@ get process | take 2 | select pid name {user: user.name}
 When the row does not fit, the widest columns give up cells first:
 
 ```text
-PID  NAME      CPU     MEMORY  USER
-  1  systemd  null  17.27 MiB  ono.us...
+local://~ > get process | take 1 | select pid name cpu memory command
+PID  NAME      CPU    MEMORY  COMMAND
+  1  systemd  0.6%  17.82...  [/usr...
 ```
 
 The `...` marks a cell that did not fit. The value behind it is untouched — serialise it, pipe
 it, or `inspect` it and you get all of it.
 
 A column is never shortened below eight cells, though. When the terminal is too narrow for
-even that — the same query at 30 columns — the renderer switches to stacked records, one
-`label value` line per field, nothing cut:
+even that — `get process | take 1` at 30 columns — the renderer switches to stacked records,
+one `label value` line per field, each value with the whole line to itself:
 
 ```text
 pid    1
 name   systemd
-cpu    3.1003336389123417
-memory 11.60 MiB
-user   ono.user/1 {uid: 0}
+cpu    0.6%
+memory 17.82 MiB
+user   root
 ```
+
+A value longer than the line still ends in a visible `...`.
 
 The threshold is the renderer's, not a setting; redirected output is laid out for 80 columns
 and never stacks for width.
@@ -78,8 +85,8 @@ out:
 ```text
 local://~ > set config render.table.max_rows = 2; get process | take 5
 PID  NAME       CPU     MEMORY  USER
-  1  systemd   null  17.27 MiB  ono.user/1 {uid: 0}
-  2  kthreadd  null        0 B  ono.user/1 {uid: 0}
+  1  systemd   0.6%  17.82 MiB  root
+  2  kthreadd  0.0%        0 B  root
 ... 3 more
 ```
 
@@ -101,10 +108,12 @@ format hex          a hex dump, for bytes
 local://~ > get process | take 1 | format list
 pid    1
 name   systemd
-cpu    3.1003336389123417
+cpu    0.6%
+memory 17.82 MiB
+user   root
 
 local://~ > get process | take 1 | format raw
-ono.process/1 {pid: 1, started: 2026-08-20T14:55:06.25Z}
+ono.process/1 {pid: 1, started: 2026-10-01T07:02:54.28Z}
 
 local://~ > echo hi | format hex
 00000000  68 69 0a                                         |hi.|
@@ -118,7 +127,7 @@ you so:
 
 ```text
 local://~ > get process | take 1 | format json
-ono: Ono-Sendai-E0201 `format` has no `json`
+ono: Ono-Sendai-E0201 type.mismatch `format` has no `json`
   `format` knows table, list, tree, raw, hex
 ```
 
@@ -133,21 +142,27 @@ get process | take 1 | to text --field pid
 
 `to` writes the **interop** encoding, aimed at a reader that has never heard of Ono:
 
-- a record becomes a plain object of its fields — no `schema`, no `provenance`
+- a record becomes a plain object of its fields, in the order the schema declares them — no
+  `schema`, no `provenance`
+- a reference becomes the object it refers to, as far as it was resolved — `"user":{"uid":0,"name":"root",…}`
 - a byte size becomes an integer number of bytes; a percentage and a port become numbers
 - durations, timestamps, UUIDs, IPs, regexes and paths become their canonical strings
 - bytes and non-UTF-8 paths hex-encode, because JSON has no byte type and losing them is worse
 - an integer beyond `i64` or a non-finite float becomes a canonical string — a string you must
   parse beats a number that is wrong
-- an error field becomes `{"error": {"code": …, "message": …}}`, so a foreign reader can see
-  that a field failed without learning Ono's diagnostics
+- an error field becomes the error itself, flat:
+  `"cwd":{"code":"Ono-Sendai-E0302","name":"io.permission_denied","kind":"permission","message":"/proc/1/cwd: Permission denied (os error 13)",…}`,
+  so a foreign reader can see that a field failed and why
 
 Which makes `to json` deliberately one-way: `to json | from json` gives you back the data as
-plain maps, not the schema identity. That is the cost of an explicit boundary, and it is
+plain maps, and the schema identity stays behind. That is the cost of an explicit boundary, and it is
 cheaper than the alternative.
 
-`--pretty` indents. `--human` emits display forms instead — `{"memory":"17.27 MiB"}` where
-the canonical value is `18104320` — for a reader that is a person rather than a program.
+`--pretty` indents. `--human` emits display forms — `{"memory":"17.82 MiB"}` where the
+canonical value is `18685952` — for a reader who is a person.
+
+`to json` collects its whole input before it writes the array; in front of an endless stream,
+bound it with `take`.
 
 ## Parsing: `from`
 
@@ -162,9 +177,9 @@ There is no `from text`.
 
 ## Colours mean something
 
-The theme is restrained and semantic rather than decorative: identifiers, numbers, units, null
+The theme is restrained and semantic: identifiers, numbers, units, null
 values, pipes and prompt segments each get their own token. `null` renders dimmed, which is why
-a column of nulls reads as absent rather than as data.
+a column of nulls reads as absent.
 
 Set `NO_COLOR` to turn it all off, permanently and without argument.
 
