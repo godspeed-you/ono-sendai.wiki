@@ -15,10 +15,30 @@ ono: Ono-Sendai-E0202 type.unknown_field unknown field `cpy` on Process
   perhaps: cpu
 ```
 
-Three parts, in this order. `Ono-Sendai-E0202` is the code. `type.unknown_field` is the name —
-the machine-readable selector that `try`/`catch` and predicates over error values use, printed on
-the line itself since v0.6. The rest of the first line is the message, and the indented line is
-help, which is usually the actual answer.
+The first line carries three parts, in this order. `Ono-Sendai-E0202` is the code.
+`type.unknown_field` is the name — the machine-readable selector that `try`/`catch` and predicates
+over error values use, printed on the line itself since v0.6. The rest of the first line is the
+message. The last indented line is help, which is usually the actual answer.
+
+Between the two, a refusal prints the fields that decided it, one `key: value` line each (since
+v0.6.3, ADR-0938) — the stage that refused, the ceiling and the limit, what was consumed, the
+setting that holds the limit, and for a plugin or a link the control or the reason that denied
+it. They are the same fields the error value carries in its `metadata`, printed at a terminal and
+redirected alike:
+
+```text
+local://~ > set config limits.materialize_items = 10; get process | sort pid | count
+ono: Ono-Sendai-E1101 resource.item_limit sort reached its 10 values budget after 11 values
+  stage: sort
+  ceiling: values
+  limit: 10
+  consumed: 11
+  setting: limits.materialize_items
+  narrow the input, or raise `limits.materialize_items` deliberately
+```
+
+A script reads them from the error, never from the text: `catch e { $e.metadata }`. Counting
+stderr lines (`2>&1 | head -2`) reads a different part of a refusal since v0.6.3.
 
 Match on the **name** when you can. Codes are stable too, but twice in the project's history a
 specification numbered a family into a block that was already spent, and the names were kept
@@ -77,6 +97,24 @@ answers `spatial.not_found` (E1001, below).
 | E0201 | `type.mismatch` | a value was not the type the operation needs |
 | E0202 | `type.unknown_field` | the schema has no such field |
 | E0203 | `type.invalid_unit` | unknown unit, or two incompatible dimensions compared |
+
+E0201 also answers an evaluated argument that does not fit its declaration (since v0.6.3,
+ADR-0937) — `get command --verb ["get"]` used to drop the filter and list the whole registry —
+and a background job that would change directory (ADR-0955):
+
+```text
+local://~ > get command --verb ["get"]
+ono: Ono-Sendai-E0201 type.mismatch `--verb` of `get command` is declared `string`, and its value is a `list`
+  give `--verb` a `string`; `help get command` lists what each parameter takes
+local://~ > fn go() { cd /etc }
+local://~ > go &
+[%1]
+local://~ > fg %1
+ono: Ono-Sendai-E0201 type.mismatch a background job cannot change the working directory: `cd` would move the shell with it
+  a job runs where it was started; `cd` before backgrounding it, or give the program its directory (`make -C <dir>`, `sh -c 'cd <dir> && …'`) (ADR-0955)
+```
+
+A value that fits behaves as the word would: `--verb ("get")`, or `--verb $verb` holding a string.
 
 E0202 also answers a setting that does not exist, and E0201 a setting given the wrong type, or a
 command missing a value it needs:
@@ -274,14 +312,32 @@ behave the way it did at your terminal.
 | E1103 | `resource.materialization_limit` | an operation that must see its whole input may not materialize this one |
 
 The limits are the `limits.*` settings ([Configuration](Configuration)); `inspect limits` shows
-the effective values. E1103 is declared and, as of 0.6.2, no path constructs it (#183); the limit
-that stops a `sort` over too much input is reported as E1101 or E1102.
+the effective values. A `sort` that meets more input than its budget stops with E1101 or E1102
+once it has read past the limit. A budget of **zero** admits nothing, so since v0.6.3 a stage that
+must hold its input refuses with E1103 before it reads anything (ADR-0934); `measure` holds
+nothing and keeps working:
 
 ```text
 local://~ > set config limits.materialize_items = 10; get process | sort pid | count
 ono: Ono-Sendai-E1101 resource.item_limit sort reached its 10 values budget after 11 values
+  stage: sort
+  ceiling: values
+  limit: 10
+  consumed: 11
+  setting: limits.materialize_items
   narrow the input, or raise `limits.materialize_items` deliberately
+local://~ > set config limits.materialize_items = 0; get process | sort pid | count
+ono: Ono-Sendai-E1103 resource.materialization_limit `sort` must hold its whole input, and its budget admits nothing: `limits.materialize_items` is 0 values
+  stage: sort
+  ceiling: values
+  limit: 0
+  setting: limits.materialize_items
+  a budget of zero means no values permitted, not unlimited (v0.4.1 §22.2); raise `limits.materialize_items` deliberately, or leave `sort` out
 ```
+
+The generated reference's help for E1103 in 0.6.3 also names a stage that "requires finite
+input"; that case is E0801 (`stream.unbounded_operation`), and the shell raises E1103 only for a
+budget of zero.
 
 ### Temporal — `temporal.*`, E1301–E1314 *(new in v0.5)*
 
@@ -389,6 +445,7 @@ ono: Ono-Sendai-K11105 load.component_not_compiled the component of `dev.example
 | 127 | could not be resolved at all |
 | 128+N | terminated by signal N |
 | 130 | interrupted by Ctrl-C |
+| 141 | the reader went away: a line whose redirected output nobody reads any more ends with it, and the shell carries on; the shell itself exits 141 when its own standard output is gone |
 
 ```text
 local://~ > false ; echo $status

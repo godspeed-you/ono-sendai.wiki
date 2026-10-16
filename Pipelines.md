@@ -149,6 +149,7 @@ Bourne conventions, because everything downstream already assumes them:
 | 127 | could not be resolved at all |
 | 128+N | terminated by signal N |
 | 130 | interrupted by Ctrl-C |
+| 141 | the reader went away (`128 + SIGPIPE`); the line ends with it and the shell carries on |
 
 An external command's own status passes through unchanged. A pipeline's status is its **last**
 stage's — of a pipeline that ran.

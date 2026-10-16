@@ -129,6 +129,50 @@ A bounded transform met an unbounded stream. `watch … | take 20 | count`. `mea
 
 ---
 
+**`measure` says `median: null`**
+
+Since v0.6.3 a plain `measure` keeps constant state and reports `median` and `percentiles` only
+when asked: `… | measure memory --median`, or `--percentiles [90, 99]`. Asking holds the whole
+distribution again, inside `limits.materialize_items`.
+
+---
+
+**`Ono-Sendai-E0201 type.mismatch … is declared `string`, and its value is a `list``**
+
+An evaluated argument — `(…)`, `[…]`, a `$variable` — has to fit the type its option or selector
+declares (since v0.6.3). Before, `get command --verb ["get"]` dropped the filter silently and
+answered the whole registry. Give it the declared type: `--verb get`, `--verb ("get")`, or a
+variable holding a string. `help <command>` lists what each parameter takes.
+
+---
+
+**`a background job cannot change the working directory`**
+
+`cd`, `enter <dir>` and a restoring `leave` inside a job (`my_function &`, `… | each { … } &`)
+are refused, because the job shares the shell's one working directory. Change directory before
+you background the line, or give the program its directory: `make -C <dir>`,
+`sh -c 'cd <dir> && …'`.
+
+---
+
+**`` `history.result_cache` is a retired name for `limits.history_bytes_total` ``**
+
+An older config file sets the spec's name for the result-history ceiling. The value is applied to
+`limits.history_bytes_total`, and the shell says so once per session. Rewrite the line as
+`set config limits.history_bytes_total = …`; the same goes for `ONO_HISTORY_RESULT_CACHE`, which is
+read as `ONO_LIMITS_HISTORY_BYTES_TOTAL`.
+
+---
+
+**`Ono-Sendai-E1103 resource.materialization_limit … its budget admits nothing`**
+
+`limits.materialize_items` or `limits.materialize_bytes` is `0`, and zero means no values
+permitted, never unlimited. A stage that must hold its input — `sort`, `group` — refuses before
+it reads anything; `count`, `reduce` and a plain `measure` hold nothing and still answer. Raise
+the limit deliberately, or leave the stage out.
+
+---
+
 **A mutation printed `failed` — did the script notice?**
 
 Yes: any `failed` row makes the exit status 1. The rows are still there for the detail:
@@ -189,7 +233,7 @@ that skips this.
 
 **My config file printed `there is no setting …` at startup**
 
-`set config` only accepts the settings the catalogue declares — `get config` lists all 71, and
+`set config` only accepts the settings the catalogue declares — `get config` lists all 70, and
 `get config spatial.` narrows to a prefix. An unknown key is E0202 at every startup and is
 ignored; `get config --problems` lists the same diagnostics. Remove the line. See
 [Configuration](Configuration) for which settings actually have an effect.
@@ -342,8 +386,10 @@ full package for those commands (see [Install](Install)).
 
 **`ono -c '…' | head` printed a panic about a broken pipe**
 
-A known defect: when the reader has already gone, the shell panics writing to stdout and exits
-101. The output that reached `head` is correct. Redirect into a file first, or let the reader
+A known defect of the builtins that print text, `help` among them (#282): when the reader has
+already gone, `ono -c 'help' | head -c0` panics writing to stdout and exits 101. A pipeline of
+native stages ends with 141 instead, and a closed *stderr* no longer panics anything (since
+v0.6.3). The output that reached `head` is correct. Redirect into a file first, or let the reader
 consume everything.
 
 ---

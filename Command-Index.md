@@ -404,7 +404,7 @@ the shell runs itself*.
 | `raw <program>` | run a program as typed: no adapter, no decoder, its own bytes and exit status |
 | `adapt <program>` | run a program through its adapter and yield values, or refuse with `adapter.required_for_structured_pipeline` |
 | `set env NAME = value` | set an environment variable |
-| `set config key = value` | change one of the 71 declared settings for this session — typed, and live; see [Configuration](Configuration) |
+| `set config key = value` | change one of the 70 declared settings for this session — typed, and live; see [Configuration](Configuration) |
 | `remove env NAME` | unset an environment variable |
 | `true` / `false` | exit 0 / exit 1 |
 

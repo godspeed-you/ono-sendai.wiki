@@ -4,10 +4,10 @@ Ono's config file is an Ono script. Not TOML, not YAML — the same language you
 prompt, which means `explain` works inside it and there is exactly one syntax to learn.
 
 Settings are typed, layered, and every value can tell you which file and line set it. As of
-Ono 0.6.2 the catalogue holds **71 keys**: seven for the shell and its rendering, nineteen for the
-spatial interface (v0.4), fourteen resource limits (v0.4.1), twelve for time and the recorder
-(v0.5), and nineteen for planned change and recovery (v0.6). A few are recorded and not yet read;
-each table says which.
+Ono 0.6.3 the catalogue holds **70 keys** (`get config | count`): six for the shell and its
+rendering, nineteen for the spatial interface (v0.4), fifteen resource limits (v0.4.1), twelve for
+time and the recorder (v0.5), and eighteen for planned change and recovery (v0.6). A few are
+recorded and not yet read; each table says which.
 
 ## Where it lives
 
@@ -164,12 +164,27 @@ VALUE  LAYER
 | `prompt.vcs` | bool | true | the prompt's `git:<branch>` segment, read from the checkout's own files |
 | `safety.confirm.bulk_threshold` | int | 100 | mutations: more targets than this and the command refuses with E0701 until you write `--confirm` |
 | `prompt.path` | string | `smart` | recorded; no prompt style reads it yet |
-| `history.result_cache` | bytesize | 64 MiB | superseded by `limits.history_bytes_total`, which the shell reads; nothing reads this one (#175) |
 | `safety.confirm.remote_destructive` | bool | true | recorded; confirmation is not interactive yet |
 
-Those last three are accepted so that a config file written from the specification is not
-refused; their `description` says so in as many words. If you set `history.result_cache` in an
-older file, move the value to `limits.history_bytes_total`.
+Those last two are accepted so that a config file written from the specification is not
+refused; their `description` says so in as many words.
+
+`history.result_cache`, spec §30's name for the result-history ceiling, is a **retired name** for
+`limits.history_bytes_total` since v0.6.3 (ADR-0933). Setting it sets the real key, range-checked
+like any assignment of it — where the old key used to be read by nothing, the figure you wrote now
+takes effect — and the first use in a session says so once, on standard error.
+`ONO_HISTORY_RESULT_CACHE` is read as `ONO_LIMITS_HISTORY_BYTES_TOTAL`, and the new variable wins
+when both are set. `get config` lists only the new key, and `get config --problems` does not count
+the notice as a problem:
+
+```text
+local://~ > set config history.result_cache = 64MiB; get config limits.history_bytes_total | select key value
+ono: `history.result_cache` is a retired name for `limits.history_bytes_total`, which holds its value now; write `limits.history_bytes_total` instead (ADR-0933)
+KEY                         VALUE
+limits.history_bytes_total  64.00 MiB
+```
+
+Rewrite the line to `limits.history_bytes_total` and the notice goes away.
 
 ### The spatial interface
 
@@ -215,10 +230,11 @@ indistinguishable from a misconfigured shell.
 
 ### Resource limits *(v0.4.1)*
 
-Fourteen keys bound what one operation, one result history and one listening agent may hold. A
+Fifteen keys bound what one operation, one result history and one listening agent may hold. A
 limit reached is a refusal with `resource.item_limit` or `resource.byte_limit`, never a silent
-truncation of what flows through the pipe. `inspect limits` shows each effective value with the
-range it may take:
+truncation of what flows through the pipe; a materialization budget of zero is refused with
+`resource.materialization_limit` (E1103) before the stage reads anything. `inspect limits` shows
+each effective value with the range it may take:
 
 ```text
 local://~ > inspect limits | select key value min max | take 4
@@ -231,7 +247,7 @@ limits.history_results        16          0    4096
 
 | Key | Type | Default | What it bounds |
 |---|---|---|---|
-| `limits.materialize_items` | int | 100000 | values one global operation (`sort`, `group`, `count` …) may hold at once; zero permits none |
+| `limits.materialize_items` | int | 100000 | values one global operation (`sort`, `group`, `measure --median` …) may hold at once; zero permits none, and such a stage refuses with E1103. `count`, `reduce` and a plain `measure` hold nothing and are not bounded by it |
 | `limits.materialize_bytes` | bytesize | 128 MiB | bytes the same operation may hold; the first ceiling reached wins |
 | `limits.command_capture_bytes` | bytesize | 256 MiB | bytes all captures inside one command may retain together |
 | `limits.history_results` | int | 16 | how many recent results `@-1` … `@-N` can reach |
@@ -275,7 +291,7 @@ sessions: it is a session setting like any other. To record across sessions, put
 
 ### Change and recovery *(v0.6)*
 
-Nineteen keys. The behaviour behind them is [Changing Things](Changing-Things). One rule governs
+Eighteen keys. The behaviour behind them is [Changing Things](Changing-Things). One rule governs
 all of them: **the strictest requirement in force applies**, whichever of configuration, profile
 or plan states it. A plan may ask for more protection than the configuration and never for less.
 
