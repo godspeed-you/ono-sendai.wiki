@@ -155,6 +155,73 @@ want to inspect more deeply than that — what else it would touch, whether it c
 Nothing ran. This is the single best habit to build: `explain` anything destructive before you
 run it, and `explain` anything confusing while you are learning.
 
+`explain` runs nothing, and since v0.6.3 that holds for everything it is shown (ADR-0939). A
+prefix assignment is shown the way execution would strip it, under `environment` — and a value
+that could run code is shown as written, never evaluated:
+
+```text
+local://~ > explain X="$(id)" env
+PIPELINE
+   environment  X="$(id)"
+1. X="$(id)" env
+   resolution   `env` is not a native command
+   input        bytes
+   output       bytes
+   demand       bytes (stdout is not a terminal)
+   adaptation   raw (no adapter)
+   streaming    yes
+   note         resolved after the registry: a user function, an alias, or an executable on PATH (ADR-0011)
+
+
+  `env` is an external program and resolves to /usr/bin/env
+```
+
+A quoted subject that would have to run something before it could be explained is refused
+outright; a braced one is planned without running any of it:
+
+```text
+local://~ > explain "echo $(id)"
+ono: Ono-Sendai-E0702 safety.policy_denied `explain` runs nothing, and this subject interpolates something that would run before it could be explained
+  write the subject as a block — `explain { ls $(pwd) }` — to plan it, interpolation included, without running any of it (ADR-0939)
+```
+
+### The plan is data
+
+With a quoted, braced or `$variable` subject, `explain` is an ordinary producer of one
+`ono.execution-plan/1` record (since v0.6.3, ADR-0942), which later stages read like any other
+value; `explain "…" | to json` is the whole plan as a document. The unquoted form keeps its
+whole-line meaning — everything after `explain` is the subject — and prints the plan as above.
+
+```text
+local://~ > explain { get process | sort pid } | select subject kind mutating
+SUBJECT                 KIND      MUTATING
+get process | sort pid  pipeline  false
+local://~ > explain "get process | sort pid" | to json
+[{"subject":"get process | sort pid","kind":"pipeline","source":"get process | sort pid","mutating":false,"aliases":[],"environment":[],"context":null,"stages":[{"ordinal":1,"source":"get process", …
+```
+
+`explain` is the shell's own command, so it cannot stand behind a pipe: `get process | explain "…"`
+is refused with E0201.
+
+### Work that reads the whole machine says so
+
+Some commands build the whole system graph before they answer — `look`, `near`, `map`, `enter`,
+`jump`, `find place` and the `trace` family, 19 commands in all. Their contract declares it
+(`acquisition: {scope, cost}`), and `explain` prints it (since v0.6.3, ADR-0947):
+
+```text
+local://~ > explain look
+PIPELINE
+1. look
+   command      ono.place.look
+   input        null
+   output       ono.place-view/1 | string
+   streaming    no
+   acquisition  global, moderate
+   privilege    none
+   note         `look` shadows util-linux `look(1)` on hosts that have it; ADR-0124 keeps the bare name for the spatial command and leaves the program reachable as `exec:look`, exactly as v0.2 §6.5 resolves every other collision.
+```
+
 It also answers "what is this word":
 
 ```text
@@ -211,14 +278,16 @@ them; a name nothing claims is E0101.
 
 ```text
 local://~ > type get process
-SUBJECT      TYPE                   SCHEMA         FIELDS
-get process  stream<ono.process/1>  ono.process/1  [{name: pid, type: int, nu...
+TYPE                   SCHEMA         FIELDS
+stream<ono.process/1>  ono.process/1  [{name: pid, type: int, nullable: false...
 
 local://~ > get process | where pid == 1 | inspect
 ```
 
 `type` answers "what will come out of this", before it comes out. `inspect` answers "what is
-this value really" — fields, types, whether each is known, and provenance. See
+this value really" — fields, types, whether each is known, and provenance. Since v0.6.3 both
+answer the records their contracts declare, `ono.type-info/1` and `ono.inspection/1`, so
+`| to json` carries every declared field, `null` ones included. See
 [Values and Types](Values-and-Types).
 
 ## Browsing the registry as data
@@ -271,6 +340,52 @@ The schema is known before anything runs, so the candidates come from `ono.proce
 from a wordlist — and not from running `get process`. One limit: after an adapted external
 stage (`lsblk | where <Tab>`) the incoming schema is not yet known to completion; `type` still
 tells you.
+
+**Functions and aliases complete** (since v0.6.3, ADR-0946) — live, the moment you define them,
+with the signature or the expansion beside the name:
+
+```text
+local://~ > fn myproc() { get process | sort memory desc }
+local://~ > alias myll = get dir --all
+local://~ > my<Tab><Tab>
+myll                  get dir --all
+myproc                fn myproc()
+mysqld_qslower-bpfcc
+```
+
+**A listing that was cut short ends with `…`** (since v0.6.3, ADR-0944). Completion stops at its
+time budget (below) and at its candidate ceilings, and says so, so a short list never passes for
+the whole set:
+
+```text
+local://~ > get package lib<Tab><Tab>
+```
+
+lists fifty packages on a Debian host with more than fifty `lib…` packages, and its last lines
+are:
+
+```text
+libayatana-indicator3-7     Resolve one package by name.
+libb-hooks-endofscope-perl  Resolve one package by name.
+…
+```
+
+The final `…` is the shell's marker: more candidates exist than were offered.
+
+### Without a terminal
+
+`ono --complete '<line>' [--cursor N]` asks the same completer about a line and prints one
+`ono.completion/1` JSON document, then exits (since v0.6.3, ADR-0945). `--cursor` is a byte
+offset into the line and defaults to its end; `complete` is `false` exactly when the prompt would
+have shown the `…`:
+
+```text
+$ ono --complete 'get process | where na'
+{"line":"get process | where na","cursor":22,"start":20,"end":22,"complete":true,"candidates":[{"text":"name","kind":"field","doc":"The short process name, as the kernel records it."}]}
+```
+
+It is how an editor plugin or a test asks what Tab would offer. It starts a shell of its own, so
+a function or an alias you defined in a running session is not among its candidates.
 
 ### Inside a predicate (since v0.6.1)
 

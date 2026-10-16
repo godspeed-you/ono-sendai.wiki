@@ -55,9 +55,12 @@ A record is a map with a stable schema and a semantic type name. `get process` p
 
 ```text
 local://~ > type get process
-SUBJECT      TYPE                   SCHEMA         FIELDS
-get process  stream<ono.process/1>  ono.process/1  [{name: pid, type: int, nu...
+TYPE                   SCHEMA         FIELDS
+stream<ono.process/1>  ono.process/1  [{name: pid, type: int, nullable: false...
 ```
+
+The answer is an `ono.type-info/1` record (since v0.6.3); `subject` names what was asked about
+and reaches the screen through `select subject` or `to json`.
 
 Field access is what you would hope:
 
