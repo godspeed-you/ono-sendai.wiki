@@ -52,11 +52,15 @@ local://~ >
 ```
 
 ```text
-local://~ > get context
-DEPTH  KIND    TARGET   IDENTITY     SELECTOR
-0      local   null     null         null
-1      object  service  ssh.service  --service ssh.service
+local/service/ssh.service://service/ssh.service > get context
+DEPTH  KIND    TARGET   IDENTITY
+    0  local   null     null
+    1  object  service  ssh.service
 ```
+
+Since v0.6.3 `get context` answers `ono.context/1` records; the table shows the default columns,
+and `| to json` adds each frame's `selector` (`"--service ssh.service"`), the longhand the frame
+amounts to.
 
 A frame may contribute exactly three things:
 
@@ -122,9 +126,9 @@ ono: Ono-Sendai-E0102 resolve.target_not_found `get process` has no meaning insi
 ```text
 local://~ > enter process 1
 local/process/systemd://process/1 > get context
-DEPTH  KIND    TARGET   IDENTITY  SELECTOR
-0      local   null     null      null
-1      object  process  1         --process 1
+DEPTH  KIND    TARGET   IDENTITY
+    0  local   null     null
+    1  object  process  1
 local/process/systemd://process/1 > inspect process | select pid | to json
 [{"pid":1}]
 local/process/systemd://process/1 > leave

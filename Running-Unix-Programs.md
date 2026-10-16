@@ -100,7 +100,36 @@ ID  KIND    STATE
 The job table learns of the signal's effect a moment later: written on one line,
 `sleep 30 &; kill %1; jobs` can still show the job as `running`.
 
-There is no `wait` builtin; `fg %N` brings a job forward and collects it.
+A line that holds a block, a function call or a program between native stages backgrounds too
+(since v0.6.3, ADR-0952): `get process | each { @.pid } &` or `my_function &` runs with an
+evaluator of its own, never reads the terminal, keeps its rebindings to itself, and hands its
+output and status to `fg %N`. [Processes](Processes#jobs) shows a session. Two rules come with
+it:
+
+- **A job does not change directory** (ADR-0955). The shell has one working directory and the
+  job shares it, so `cd`, `enter <dir>` and a restoring `leave` inside a job are refused with
+  `type.mismatch`. Change directory first, or give the program its directory
+  (`make -C <dir>`, `sh -c 'cd <dir> && …'`). In 0.6.3 a bare `cd <dir> &` still runs in the
+  foreground and moves the shell.
+- **Ctrl-Z on a program fed by a native stream** — `… | to jsonl | less` — stops the program and
+  files the line as a stopped job, and the prompt comes back (ADR-0956). Ctrl-Z on a native job
+  brought forward with `fg` does nothing in 0.6.3; Ctrl-C ends it.
+
+There is no `wait` builtin; `fg %N` brings a job forward and collects it. For a native job write
+the number: a bare `fg` can answer `there are no jobs` while `jobs` lists one, and `bg %N` does
+not find a native job.
+
+### When the reader leaves: 141
+
+A program that stops reading — `head`, a pager you quit, a FIFO whose reader closes — ends the
+line feeding it with status 141, `128 + SIGPIPE`, and the shell carries on with the next
+statement. The shell itself exits 141 only when its own standard output is gone:
+
+```text
+$ ono -c 'watch process --every 1s | select kind | to jsonl' | head -1; echo "${PIPESTATUS[0]}"
+{"kind":"snapshot"}
+141
+```
 
 Ctrl-C on a native pipeline exits 130 and cancels cleanly: the cancellation propagates through
 the stream and stops the provider, so a detached `watch` nobody reads does not keep a netlink

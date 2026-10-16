@@ -58,7 +58,8 @@ local://~ > watch process --every 1s | where kind != "snapshot" | select kind pr
 writes nothing at all. Use it on a bounded stream (`watch … | take 5 | to json`) and `to jsonl`
 on an endless one. When the reader of a redirected `to jsonl` goes away — a FIFO whose reader
 closes, a `head` that has seen enough — that line ends with status 141 and the shell carries on.
-Ctrl-Z on a program fed by `to jsonl` stops it as a job, and `fg` resumes it (ADR-0956).
+Ctrl-Z on a program fed by `to jsonl` files it as a stopped job and gives the prompt back
+(ADR-0956).
 
 An unbounded live stream aimed at a file, with no serializer, is refused with the fix named:
 

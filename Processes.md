@@ -48,9 +48,27 @@ local://~ > get process --tree | take 1 | to json
 [{"children":[{"children":[],"pid":449,"ppid":1,"name":"systemd-oomd","command":["/usr/lib/systemd/systemd-oomd"], …
 ```
 
-At a terminal the tree still renders as a table of the roots' columns; a tree renderer for
-`--tree` is on the project's board (issue #223). `trace process` is the tree view that
-draws branches today.
+At a terminal it draws the tree (since v0.6.3, ADR-0948): one row per process, indented under
+its parent, in the default columns:
+
+```text
+local://~ > get process --tree | take 1
+    PID  NAME                                      CPU      MEMORY  USER
+      1  systemd                                  0.8%   14.25 MiB  root
+    449  +-- systemd-oomd                         0.0%    6.21 MiB  systemd-oom
+    454  +-- systemd-udevd                        0.0%   11.98 MiB  root
+    458  +-- systemd-resolve                      0.0%    8.70 MiB  systemd-resolve
+   1180  +-- avahi-daemon                         0.1%    4.76 MiB  avahi
+   1240  |   +-- avahi-daemon                     0.0%    1.39 MiB  avahi
+   1181  +-- chronyd-starter                      0.0%    1.78 MiB  root
+   1275  |   +-- chronyd                          0.0%   10.56 MiB  _chrony
+   1285  |       +-- chronyd                      0.0%    2.90 MiB  _chrony
+…
+```
+
+Anywhere else — a pipe, a file, `to json` — it stays the stream of roots with their `children`,
+so a script reads the same records as before. `trace process` draws the relations around one
+process instead.
 
 ### The CPU column names the window it is a share over
 
@@ -284,19 +302,61 @@ Each record carries `id`, `kind`, `state`, `command`, `started`, `pids`, `proces
 — `jobs`, `fg`, `bg`, `&`, `kill %N` — is the same table under its Unix names. See
 [Running Unix Programs](Running-Unix-Programs).
 
+Since v0.6.3 a backgrounded line that holds a block, a function call or a program between native
+stages runs with an evaluator of its own (ADR-0952). It is a `native` job like the others: listed
+by `jobs` and `get job`, collected with its output and status by `fg %N`, ended by `kill %N`
+with its children reaped. It never reads the terminal, and what it rebinds stays inside it:
+
+```text
+local://~ > get process | take 3 | each { @.pid } &
+[%1]
+local://~ > jobs
+[%1] done get process | take 3 | each { @.pid }
+local://~ > fg %1
+VALUE
+1
+2
+3
+local://~ > let n = 1
+local://~ > fn bump() { let n = 5 }
+local://~ > bump &
+[%1]
+local://~ > fg %1
+local://~ > echo $n
+1
+```
+
+In the foreground the same `bump` would leave `n` at 5. A job may not change the working
+directory, because the shell has one and the job shares it (ADR-0955): `cd`, `enter <dir>` and a
+restoring `leave` inside a job are refused, and `fg` shows the refusal:
+
+```text
+local://~ > fn go() { cd /etc }
+local://~ > go &
+[%1]
+local://~ > fg %1
+ono: Ono-Sendai-E0201 type.mismatch a background job cannot change the working directory: `cd` would move the shell with it
+  a job runs where it was started; `cd` before backgrounding it, or give the program its directory (`make -C <dir>`, `sh -c 'cd <dir> && …'`) (ADR-0955)
+```
+
+Three rough edges of 0.6.3 are on [What Is Not Built Yet](What-Is-Not-Built-Yet): a bare
+`cd /etc &` runs in the foreground and moves the shell, a bare `fg` can answer
+`there are no jobs` for an evaluator job that `jobs` lists (write `fg %N`), and `bg %N` does not
+find a native job.
+
 ## Standing inside a process
 
 ```text
-local://~ > enter process 905229
-local://process/905229 > get process | select pid name
-   PID  NAME
-905229  python3
-local://process/905229 > inspect process | select pid | to json
-[{"pid":905229}]
-local://process/905229 > get context
-DEPTH  KIND    TARGET   IDENTITY  SELECTOR
-0      local   null     null      null
-1      object  process  905229    --process 905229
+local://~ > enter process 1
+local/process/systemd://process/1 > get process | select pid name
+PID  NAME
+  1  systemd
+local/process/systemd://process/1 > inspect process | select pid | to json
+[{"pid":1}]
+local/process/systemd://process/1 > get context
+DEPTH  KIND    TARGET   IDENTITY
+    0  local   null     null
+    1  object  process  1
 ```
 
 Inside the frame `get process`, `inspect process` and `trace process` need no selector. See

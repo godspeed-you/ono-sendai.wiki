@@ -160,23 +160,22 @@ ono: Ono-Sendai-E0201 type.mismatch `set service` needs a property to set, and n
 
 ```text
 local://~ > enter service ssh.service
-local://service/ssh.service > get process | select pid name
-   PID  NAME
-796001  sshd
-
-local://service/ssh.service > get context
-DEPTH  KIND    TARGET   IDENTITY     SELECTOR
-0      local   null     null         null
-1      object  service  ssh.service  --service ssh.service
-
-local://service/ssh.service > leave
+local/service/ssh.service://service/ssh.service > get process | select pid name
+    PID  NAME
+1325560  sshd
+local/service/ssh.service://service/ssh.service > get context
+DEPTH  KIND    TARGET   IDENTITY
+    0  local   null     null
+    1  object  service  ssh.service
+local/service/ssh.service://service/ssh.service > leave
+local/service/ssh.service://~ >
 ```
 
 The frame contributes an implicit selector and nothing else, and `explain` prints the longhand
 it amounts to:
 
 ```text
-local://service/ssh.service > explain get process
+local/service/ssh.service://service/ssh.service > explain get process
 PIPELINE
 1. get process
    command      ono.process.get
