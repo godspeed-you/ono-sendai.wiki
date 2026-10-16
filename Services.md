@@ -192,7 +192,7 @@ for object contexts. More in [Context and Navigation](Context-and-Navigation).
 
 ```text
 watch service
-watch service --every 5s | to json
+watch service --every 5s | to jsonl
 ```
 
 State transitions arrive as events, and they are pushed: systemd announces each one over
@@ -210,7 +210,7 @@ stream whose output is neither a terminal nor a serialiser is refused with the f
 ```text
 local://~ > watch service
 ono: Ono-Sendai-E0801 stream.unbounded_operation a live stream needs a representation when nobody is watching it
-  pipe it through a serializer — `watch process | to json` — or bound it with `take` (spec §18.3)
+  write it as it arrives with the streaming serializer — `watch process | to jsonl` — or bound it with `take` (spec §18.3, ADR-0954)
 ```
 
 (That is what you see when stdout is not a terminal — at a prompt you get the live table.)

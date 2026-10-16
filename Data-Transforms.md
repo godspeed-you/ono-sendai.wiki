@@ -15,8 +15,8 @@ included, with the caveats noted at the bottom.
 | `each` | works | evaluate an expression or a block per value |
 | `reduce` | works | fold a stream into one value |
 | `count` | works | how many |
-| `measure` | works | count, sum, mean, min, max |
-| `to` | works | serialise: json, yaml, csv, text, bytes |
+| `measure` | works | count, sum, mean, min, max, stddev in constant state; median and percentiles on request |
+| `to` | works | serialise: json, jsonl, yaml, csv, text, bytes |
 | `from` | works | parse: json, yaml, csv |
 | `format` | works | render explicitly: table, list, tree, raw, hex |
 | `view` | works | browse interactively; the picked row becomes `@` |
@@ -103,7 +103,7 @@ watch process --every 1s | take 20 | count
 ```
 
 `take` is streaming and lazy, and it is the standard way to make an unbounded stream finite
-enough for `sort`, `count` or `measure`.
+enough for `sort`, `count` or `measure --median`.
 
 ## `each`
 
@@ -154,16 +154,34 @@ VALUE
 
 local://~ > get process | take 3 | measure memory
 COUNT  SUM        MEAN      MIN  MAX
-    3  17.82 MiB  5.94 MiB  0 B  17.82 MiB
+    3  14.25 MiB  4.75 MiB  0 B  14.25 MiB
 ```
 
-`measure` yields typed values, not formatted strings — the table is just how they look.
+`measure` yields typed values, not formatted strings — the table is just how they look. It keeps
+constant state (since v0.6.3, ADR-0953): count, sum, mean, min, max and stddev need nothing per
+value, so `measure` holds no input, no materialization budget applies to it, and on an unbounded
+stream it answers after every value with the statistics so far. `median` and `percentiles` are
+`null` unless you ask, because asking holds the whole distribution — and then `measure` needs
+finite input and stays inside `limits.materialize_items`:
+
+```text
+local://~ > get process | take 3 | measure memory | select median percentiles | to json
+[{"median":null,"percentiles":null}]
+local://~ > get process | take 3 | measure memory --median --percentiles [90, 99] | to json
+[{"count":3,"skipped":0,"sum":14946304,"mean":4982101,"median":0,"min":0,"max":14946304,"stddev":7045755.27471708,"percentiles":{"p90":14946304,"p99":14946304}}]
+```
+
+`count` answers only at the end, so it refuses an unbounded stream with E0801; put a `take` in
+front of it.
 
 ## `to` — leaving Ono
 
 ```text
-to json | to yaml | to csv | to text | to bytes
+to json | to jsonl | to yaml | to csv | to text | to bytes
 ```
+
+The formats are a closed list, and a misspelt one is refused with the nearest name
+(`` `to` has no `jsn` … did you mean `to json`? ``).
 
 ```text
 get process | take 2 | select pid name | to json
@@ -183,14 +201,25 @@ of canonical values:
 
 ```text
 local://~ > get process | take 1 | select memory | to json
-[{"memory":18685952}]
+[{"memory":14946304}]
 local://~ > get process | take 1 | select memory | to json --human
-[{"memory":"17.82 MiB"}]
+[{"memory":"14.25 MiB"}]
 ```
 
-Keys follow the schema's field order — for a `select`, the order you wrote. Note that `to json`
-gathers its whole input before it writes the array, so on a long or endless stream bound it
-with `take` first.
+Keys follow the schema's field order — for a `select`, the order you wrote. `to json` writes one
+array, so it writes when its input ends; on an endless stream it waits forever. **`to jsonl`** is
+the streaming serializer (since v0.6.3, ADR-0954): one compact JSON document per value, each on a
+line of its own, written and flushed as the value arrives — to the terminal, a file or the next
+program. It holds nothing between values, waits for a slow reader, and stops cleanly when the
+reader goes away. `--pretty` does not apply to it.
+
+```text
+local://~ > get process | take 2 | select pid name | to jsonl
+{"pid":1,"name":"systemd"}
+{"pid":2,"name":"kthreadd"}
+```
+
+Nothing reads JSON Lines back as a stream yet: `from jsonl` does not exist (#288).
 
 What `to` emits is the *interop* encoding: plain fields, no schema id, no provenance block.
 `1.20 GiB` becomes the integer `1288490188`, a duration becomes a canonical string, bytes and
@@ -290,8 +319,11 @@ values, so a script that inherits one keeps working and nothing interactive hide
 get process | where pid == 1 | inspect
 get file /etc/hostname | inspect | select provenance
 type get process
-type 512MiB
+let x = 512MiB; $x | type
 ```
+
+`type` followed by a word asks about a command — `type 512MiB` is read as a program named
+`512MiB` and answers `bytes` — so ask about a value by piping it in.
 
 See [Values and Types](Values-and-Types) for what comes back.
 

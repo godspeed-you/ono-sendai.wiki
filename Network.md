@@ -254,7 +254,7 @@ protection and approval.
 
 ```text
 watch socket
-watch socket --every 1s | to json
+watch socket --every 1s | to jsonl
 watch interface | take 1 | to json
 watch route | take 1 | select kind source | to json
 ```

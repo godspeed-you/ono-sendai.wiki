@@ -135,10 +135,15 @@ ono: Ono-Sendai-E0201 type.mismatch `format` has no `json`
 
 ```text
 get process | take 2 | select pid name | to json
+get process | take 2 | select pid name | to jsonl
 get process | select pid name memory | to csv > procs.csv
 get process | take 1 | to yaml
 get process | take 1 | to text --field pid
+watch process --every 1s | to jsonl > events.jsonl
 ```
+
+The formats are `json`, `jsonl`, `yaml`, `csv`, `text` and `bytes`, a closed list; a misspelt
+format is refused, naming the nearest one.
 
 `to` writes the **interop** encoding, aimed at a reader that has never heard of Ono:
 
@@ -158,11 +163,17 @@ Which makes `to json` deliberately one-way: `to json | from json` gives you back
 plain maps, and the schema identity stays behind. That is the cost of an explicit boundary, and it is
 cheaper than the alternative.
 
-`--pretty` indents. `--human` emits display forms — `{"memory":"17.82 MiB"}` where the
-canonical value is `18685952` — for a reader who is a person.
+`--pretty` indents. `--human` emits display forms — `{"memory":"14.25 MiB"}` where the
+canonical value is `14946304` — for a reader who is a person.
 
-`to json` collects its whole input before it writes the array; in front of an endless stream,
-bound it with `take`.
+Every format but one is a single document for the whole stream, written when the stream ends:
+`to json` is one array. **`to jsonl`** is the streaming one (since v0.6.3, ADR-0954): each value
+becomes one compact JSON document on a line of its own, in the same encoding `to json` gives it
+inside the array, and the line is written and flushed as the value arrives. It takes an unbounded
+stream, holds nothing between values, waits for a slow reader and buffers nothing for it, and
+stops when the reader goes away — a redirected line whose reader leaves ends with status 141.
+`--pretty` does not apply to it. In front of an endless stream, use `to jsonl`; `to json` there
+never writes.
 
 ## Parsing: `from`
 

@@ -47,7 +47,8 @@ dimensions.
 with backpressure.
 
 **Streaming vs bounded transform** — `where` and `take` emit as they go; `sort`, `group`,
-`count` and `measure` need the input to end.
+`count` and `reduce` need the input to end. `measure` keeps constant state and answers an endless
+stream after every value; with `--median` or `--percentiles` it needs the end too.
 
 **Provider** — the thing that actually answers: `linux.procfs`, `linux.fs`, `linux.nss`,
 `linux.sock-diag`, netlink, systemd over D-Bus. Named in `help` and in every value's

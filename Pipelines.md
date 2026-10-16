@@ -16,13 +16,16 @@ the producer down instead of letting an infinite stream eat your RAM.
 **Streaming transforms** — `where`, `select`, `take`, `skip`, `each` — produce output as input
 arrives.
 
-**Bounded transforms** — `sort`, `group`, `count`, `measure`, `reduce` — need to see the end of
-the input. Point one at a genuinely unbounded stream and it refuses rather than buffering
-forever:
+**Bounded transforms** — `sort`, `group`, `count`, `reduce` — need to see the end of the
+input. Point one at a genuinely unbounded stream and it refuses rather than buffering forever,
+and the refusal names what decided it:
 
 ```text
 local://~ > watch process | count
 ono: Ono-Sendai-E0801 stream.unbounded_operation `count` requires finite input; the upstream is declared unbounded
+  stage: count
+  requires: finite input
+  upstream: unbounded
   bound the stream first, for example `| take 100 | count …`, or give `count` an explicit window
 ```
 
@@ -33,6 +36,21 @@ local://~ > watch process --every 1s | take 20 | count
 VALUE
 20
 ```
+
+**`measure` keeps constant state** (since v0.6.3, ADR-0953). Count, sum, mean, min, max and
+stddev need no memory of the values, so `measure` holds nothing and answers an unbounded stream
+after every value with the statistics so far:
+
+```text
+local://~ > watch process --every 1s | measure process.memory | take 3 | select count mean max
+COUNT  MEAN       MAX
+    1  14.25 MiB  14.25 MiB
+    2  7.13 MiB   14.25 MiB
+    3  4.75 MiB   14.25 MiB
+```
+
+`--median` and `--percentiles` hold the whole distribution, so with either of them `measure` is a
+bounded transform again and refuses the unbounded stream with E0801.
 
 ## External stages
 
@@ -69,8 +87,16 @@ local://~ > get process | to json | head -c 20
 ```
 
 The keys come out in schema order — `pid` first — so the same query serialises the same way
-every time. (`to json` collects its whole input before writing, so put a `take` in front of it
-on a long stream.)
+every time. `to json` writes one document, an array, so it writes when its input ends. For a
+stream that does not end, `to jsonl` writes one compact document per line, each one the moment
+its value arrives (since v0.6.3):
+
+```text
+local://~ > watch process --every 1s | where kind != "snapshot" | select kind process.pid process.name | to jsonl | head -3
+{"kind":"changed","pid":1,"name":"systemd"}
+{"kind":"changed","pid":10,"name":"kworker/0:0H-kblockd"}
+{"kind":"changed","pid":100,"name":"kworker/R-acpi_thermal_pm"}
+```
 
 No hidden formatting. A table the receiving program would have to parse back is exactly the
 text-shaped coupling that object pipelines exist to remove.

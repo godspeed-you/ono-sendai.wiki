@@ -116,14 +116,16 @@ ono: Ono-Sendai-E0301 io.not_found no path matches `*.zzz`
 
 **"`a live stream needs a representation when nobody is watching`"**
 
-You piped a `watch` somewhere that is neither a terminal nor a serialiser. Add `| to json`, or
-bound it with `take`.
+You sent a `watch` somewhere that is neither a terminal nor a serialiser. Add `| to jsonl`, which
+writes each event as it arrives, or bound it with `take`. `| to json` writes one array when the
+stream ends, which on a `watch` without a `take` is never.
 
 ---
 
 **"`count needs input that ends`"**
 
-A bounded transform met an unbounded stream. `watch … | take 20 | count`.
+A bounded transform met an unbounded stream. `watch … | take 20 | count`. `measure` without
+`--median` or `--percentiles` needs no bound: it answers after every value.
 
 ---
 

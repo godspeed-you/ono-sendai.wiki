@@ -226,7 +226,7 @@ watch process                       # live table, updates in place, Ctrl-C to st
 watch process --every 5s
 watch process 4419                  # one process
 watch process &                     # park it as a job — `get job` lists it as kind native
-watch process --every 1s | to json  # a stream of event values
+watch process --every 1s | to jsonl # a stream of event values, one JSON line each as it arrives
 ```
 
 Events carry `kind` (`snapshot`, `added`, `changed`, `removed`), `at`, the `process` itself, and

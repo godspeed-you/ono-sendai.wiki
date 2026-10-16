@@ -37,30 +37,54 @@ changed nothing repaints nothing — no flicker, no artificial motion.
 ## Piped
 
 ```text
-watch process --every 1s | to json
+watch process --every 1s | to jsonl
 watch process --every 1s | take 20 | count
 watch process --every 2s | where kind == "changed" | take 5
+watch process --every 1s | measure process.memory
 ```
 
-An unbounded live stream aimed at something that is neither a terminal nor a serialiser is
-refused, with the fix named:
+`to jsonl` is the serializer for a stream that does not end (since v0.6.3, ADR-0954): one compact
+JSON document per event, each on its own line, written and flushed the moment the event arrives —
+to the terminal, a file or the next program:
 
 ```text
-ono: Ono-Sendai-E0801 stream.unbounded_operation a live stream needs a representation when nobody is watching it
-  pipe it through a serializer — `watch process | to json` — or bound it with `take` (spec §18.3)
+local://~ > watch process --every 1s | where kind != "snapshot" | select kind process.pid process.name | to jsonl | head -3
+{"kind":"changed","pid":1,"name":"systemd"}
+{"kind":"changed","pid":10,"name":"kworker/0:0H-kblockd"}
+{"kind":"changed","pid":100,"name":"kworker/R-acpi_thermal_pm"}
 ```
 
-Bounded transforms need a bound, for the same reason:
+`to json` writes one array, so it writes when the stream ends; on `watch` without a `take` it
+writes nothing at all. Use it on a bounded stream (`watch … | take 5 | to json`) and `to jsonl`
+on an endless one. When the reader of a redirected `to jsonl` goes away — a FIFO whose reader
+closes, a `head` that has seen enough — that line ends with status 141 and the shell carries on.
+Ctrl-Z on a program fed by `to jsonl` stops it as a job, and `fg` resumes it (ADR-0956).
+
+An unbounded live stream aimed at a file, with no serializer, is refused with the fix named:
+
+```text
+local://~ > watch process --every 1s > /dev/null
+ono: Ono-Sendai-E0801 stream.unbounded_operation a live stream needs a representation when nobody is watching it
+  write it as it arrives with the streaming serializer — `watch process | to jsonl` — or bound it with `take` (spec §18.3, ADR-0954)
+```
+
+Aimed at a program, it is the seam's usual E0201, whose help still names `to json`; for a live
+stream write `watch … | to jsonl | program`.
+
+Bounded transforms need a bound, for the same reason, and the refusal names what decided it:
 
 ```text
 local://~ > watch process | count
 ono: Ono-Sendai-E0801 stream.unbounded_operation `count` requires finite input; the upstream is declared unbounded
+  stage: count
+  requires: finite input
+  upstream: unbounded
   bound the stream first, for example `| take 100 | count …`, or give `count` an explicit window
 ```
 
-One limit to know: `to json` collects its whole input before it writes the array (issue #214),
-so `watch … | to json` on an unbounded stream writes nothing until the stream ends. Bound it
-with `take` when a script needs the output.
+`measure` is the exception: it keeps constant state, and on a live stream it answers after every
+event with the statistics so far (`--median` and `--percentiles` excepted, which hold the
+distribution and need a bound).
 
 ## The event
 
