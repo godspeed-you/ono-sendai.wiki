@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Symptom first, cause second, fix third. As of Ono 0.6.2 every declared command runs, so the
+Symptom first, cause second, fix third. As of Ono 0.6.3 every declared command runs, so the
 surprises left are about depth and about a handful of known defects. See
 [What Is Not Built Yet](What-Is-Not-Built-Yet) for the full map, and
 [Errors and Exit Codes](Errors-and-Exit-Codes) for every error by name.
@@ -314,7 +314,7 @@ decodes it yourself. See [External Command Adapters](External-Command-Adapters).
 
 You asked about a time and scope nothing observed. The message says what each source reaches.
 `start recorder` begins retaining history from now on; it cannot create history that nobody
-observed, and in 0.6.2 it retains Ono's own actions, not process or service state. See
+observed, and in 0.6.3 it retains Ono's own actions, not process or service state. See
 [Time and History](Time-and-History).
 
 **`changes --since …` printed nothing.** With the recorder off that is a known defect, and means

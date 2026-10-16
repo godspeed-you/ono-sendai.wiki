@@ -16,7 +16,7 @@ One rule governs it, and it is worth reading twice before the commands:
 
 Nothing on this page is required. A shell that never types `plan` behaves exactly as it did
 before v0.6, and `remove file x` still removes `x`. This page describes the change layer as of
-Ono 0.6.2; the repository's own guide, `docs/guides/change.md`, goes deeper.
+Ono 0.6.3; the repository's own guide, `docs/guides/change.md`, goes deeper.
 
 | Command | What it does |
 |---|---|
@@ -433,7 +433,7 @@ local://~ > apply 45e5 --accept-newer-state-loss --confirm
 
 An acceptance covers the losses you were shown and no others. A rollback that would destroy
 newer snapshots, bookmarks or clones names every one of them (`recovery.destructive_history_not_accepted`),
-and Ono never adds a destructive flag on your behalf. (In 0.6.2 the recovery of a plan that
+and Ono never adds a destructive flag on your behalf. (In 0.6.2 and 0.6.3 the recovery of a plan that
 *removed* a file, as `45e5` above recovers `32a6`, also asks for `--accept-newer-state-loss` and
 names the file it restores as the object it would discard — see
 [What Is Not Built Yet](What-Is-Not-Built-Yet).)

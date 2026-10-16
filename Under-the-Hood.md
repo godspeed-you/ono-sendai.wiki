@@ -1,9 +1,9 @@
 # Under the Hood
 
 For the people who want to read along with the project as well as use it. Everything below lives
-in the [repository](https://github.com/godspeed-you/ono-sendai). This wiki documents **v0.6.2**,
-tagged on 2026-09-25 and released from `main`; a build from it answers `ono --version` with
-`ono 0.6.2`. The numbers on this page are as of Ono 0.6.2.
+in the [repository](https://github.com/godspeed-you/ono-sendai). This wiki documents **v0.6.3**,
+tagged on 2026-10-08 and released from `main`; a build from it answers `ono --version` with
+`ono 0.6.3`. The numbers on this page are as of Ono 0.6.3.
 
 ## The documents that matter
 
@@ -13,10 +13,10 @@ tagged on 2026-09-25 and released from `main`; a build from it answers `ono --ve
 | `docs/specs/kuang11/` | the KUANG/11 addenda: installation and permissions, package acquisition and system distribution |
 | `docs/contracts/` | the machine-readable contracts the shell dispatches from: commands, schemas, verbs, targets, errors, capabilities, the grammar, providers, adapters, spatial relations, temporal sources and causality rules, change and recovery registries, KUANG/11, hardening limits and release verification |
 | `docs/reference/` | generated from `docs/contracts/` — every command, verb, target, schema, error, capability, the adapters, release verification, remote trust |
-| `docs/adr/` | 637 architecture decision records, up to ADR-0928 |
+| `docs/adr/` | 664 architecture decision records, up to ADR-0956 |
 | `docs/guides/` | `temporal.md` and `change.md`: the long-form user guides to time and to planned change |
-| `docs/MIGRATION.md` | what an upgrade asks of you, path by path — §1–§5 for v0.4.1, §6–§10 since |
-| `docs/releases/` | the written release notes, one file per version, v0.3.0 to v0.6.2 |
+| `docs/MIGRATION.md` | what an upgrade asks of you, path by path — §1–§5 for v0.4.1, §6–§13 since (§11–§13 are v0.6.3) |
+| `docs/releases/` | the written release notes, one file per version, v0.3.0 to v0.6.3 |
 | `docs/runs/` | the record of each release run: what was executed, on which tree, with which result |
 | `docs/baselines/` | frozen performance snapshots, one per tranche, and the binary-size record |
 | `docs/ACCEPTANCE.md` | what "finished" means, in boxes a script can check |
@@ -87,6 +87,7 @@ from each era:
 | 0853 | the gate selects test packages by what the diff touched |
 | 0862–0927 | the v0.6.2 foundation: size budgets, `kuang-compile`, the core build, tests that hold under load |
 | 0928 | the toolchain moves to Rust 1.95 so the component runtime can take wasmtime's fixes |
+| 0929–0956 | the v0.6.3 stabilization: one operator semantics, typed evaluated arguments, refusals that print their fields, functions and blocks as streaming stages, `to jsonl`, `explain` as data that runs nothing, completion without a terminal, command examples checked against their schemas |
 
 ## The architecture
 
@@ -114,7 +115,8 @@ ono-cli                      the `ono` binary
 
 Each tranche is a set of crates with its place in the layering written down, and
 `xtask architecture` checks the dependency graph against it — a renderer that could reach a
-provider, a ledger or the network would fail the gate. 7 299 tests across the workspace.
+provider, a ledger or the network would fail the gate. 7 569 tests across the workspace passed in
+the v0.6.3 release run.
 
 ## The gate
 
@@ -136,30 +138,33 @@ scripts/verify-release.sh  # the release verification sequence, on a download di
 
 `acceptance.sh` is the interesting one: it builds a clean Debian image, installs `ono` as an
 unprivileged user's login shell, cuts the network, and asks the binary to prove each advertised
-capability against a process table nobody tuned for the test — **258 cases**, from "a person can
+capability against a process table nobody tuned for the test — **274 cases**, from "a person can
 do ordinary work in ono instead of bash" through hostile filenames, live watches, remote links
 with mutual authentication, KUANG/11 packages installed, compiled, confined and removed, the
 adapters, the spatial interface, the temporal coordinate, and plans applied and recovered against
-real ZFS and Btrfs filesystems the suite creates on loop devices. **All 258 pass** on the v0.6.2
-tree, case 152 among them. `--profile core` runs 27 cases against the static core build in a
+real ZFS and Btrfs filesystems the suite creates on loop devices. **All 274 pass** on the v0.6.3
+tree, case 152 among them. `--profile core` runs 29 cases against the static core build in a
 `FROM scratch` image; `--group` and `--fail-fast` run a subset.
 
-The gate also runs the five fuzz targets of spec §35.6 with a corpus and a bounded run, a
-generated provider conformance suite against `docs/contracts/providers/*.yaml`, `skip-check`
+The gate also runs nineteen fuzz targets — the five areas of spec §35.6 and those the later
+tranches added — with a corpus and a bounded run, a generated provider conformance suite against
+`docs/contracts/providers/*.yaml`, a generated command conformance suite (since v0.6.3: each
+command example that can run hermetically is run through the binary and every value it produces is
+checked against the command's declared output schema, 111 cases; ADR-0935, ADR-0941), `skip-check`
 (every permitted test skip declared, every declared skip still happening), and the terminology
 check that holds this wiki's Install page to the release verification contract.
 
 ## Branches and tags
 
 - `main` — the released product. `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.4.4`, `v0.5.0`, `v0.6.0`,
-  `v0.6.1` and `v0.6.2` are tagged here; 461 commits lie between `v0.4.0` and `v0.6.2`.
+  `v0.6.1`, `v0.6.2` and `v0.6.3` are tagged here; 564 commits lie between `v0.4.0` and `v0.6.3`.
 - `implementation` — where work happens; promoted to `main` deliberately, by a human. A
   sub-branch is named `implementation-<slug>`.
 - `phase-a` … `phase-j` — one annotated tag per completed phase of the base shell.
 
 ```bash
 git tag -n99 phase-c            # what Phase C delivered, and what proves it
-git switch --detach v0.6.2      # the tree this wiki documents
+git switch --detach v0.6.3      # the tree this wiki documents
 ```
 
 Every release since v0.4.1 is signed keylessly by the release workflow; see [Install](Install)

@@ -1,6 +1,6 @@
 # Command Index
 
-Every command the registry declares, as of Ono 0.6.2. The tables below are generated from
+Every command the registry declares, as of Ono 0.6.3. The tables below are generated from
 `get command` on the release binary, so the summary column is the one `help` prints.
 
 222 commands are declared and **222 run** — every one answers with a real behaviour: a result, a
@@ -289,8 +289,8 @@ is unchanged and still findutils — the spatial search is `find place` (ADR-012
 
 ## Time — when you are *(new in v0.5)*
 
-Details: [Time and History](Time-and-History). Every read-only command also takes `--at <selector>`
-for a single question about the past.
+Details: [Time and History](Time-and-History). The 23 read-only commands that declare it also
+take `--at <selector>` for a single question about the past.
 
 | Command | Phase | Stability | What it does |
 |---|---|---|---|

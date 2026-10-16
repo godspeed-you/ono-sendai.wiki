@@ -7,7 +7,7 @@ A package contributes real commands producing real objects into the same typed p
 native commands — a Postgres plugin gives you `stream<T>` you can `where` and `sort`, not a wall
 of text with a nicer banner.
 
-As of Ono 0.6.2 the whole management surface runs.
+As of Ono 0.6.3 the whole management surface runs.
 
 | Command | Status |
 |---|---|

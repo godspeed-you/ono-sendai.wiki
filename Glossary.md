@@ -1,6 +1,6 @@
 # Glossary
 
-Words this project uses precisely, in the order you are likely to meet them, as of Ono 0.6.2.
+Words this project uses precisely, in the order you are likely to meet them, as of Ono 0.6.3.
 
 **Verb** — one of 80 curated action words (`get`, `watch`, `trace`, `stop`, `enter`, `look`,
 `plan`, `apply`, `refresh`, …). The registry is deliberately small so that learning one family teaches you the

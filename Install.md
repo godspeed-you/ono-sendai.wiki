@@ -6,8 +6,8 @@ systems.
 
 ## Option 1: install the package
 
-The [v0.6.2 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.6.2), released on
-2026-09-25 and documented here, ships a
+The [v0.6.3 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.6.3), released on
+2026-10-08 and documented here, ships a
 `.deb` and an `.rpm` for x86_64 and aarch64 as release assets, built by CI on native runners for
 each architecture (`.github/workflows/release.yml`: `ubuntu-24.04` and `ubuntu-24.04-arm`) and
 installed into fresh Debian and Fedora containers on both architectures — as root, and as an
@@ -17,9 +17,9 @@ and RHEL 9 and their relatives.
 
 ```bash
 # Debian, Ubuntu and relatives
-sudo apt install ./ono_0.6.2_amd64.deb          # or ono_0.6.2_arm64.deb
+sudo apt install ./ono_0.6.3_amd64.deb          # or ono_0.6.3_arm64.deb
 # Fedora, RHEL and relatives
-sudo dnf install ./ono-0.6.2-1.x86_64.rpm       # or ono-0.6.2-1.aarch64.rpm
+sudo dnf install ./ono-0.6.3-1.x86_64.rpm       # or ono-0.6.3-1.aarch64.rpm
 ```
 
 The package installs `/usr/bin/ono` and, beside it, `/usr/bin/kuang-compile` — the tool
@@ -43,12 +43,12 @@ Fedora.
 Check it landed:
 
 ```bash
-ono --version      # ono 0.6.2
+ono --version      # ono 0.6.3
 ono -c 'get process | count'
 ```
 
 The release binary is 22 MB stripped, about half of what v0.6.1 was, and a size budget in the
-build keeps it there.
+build keeps it there; `kuang-compile` beside it is 7 MB.
 
 ## Verifying a release before you install it
 
@@ -59,7 +59,7 @@ takes four commands, and none of them needs an account with anyone.
 **Download the artifact you want, and the files beside it:**
 
 ```bash
-VERSION=0.6.2; ARCH=amd64
+VERSION=0.6.3; ARCH=amd64
 BASE=https://github.com/godspeed-you/ono-sendai/releases/download/v$VERSION
 curl -fLO $BASE/ono_${VERSION}_${ARCH}.deb
 curl -fLO $BASE/SHA256SUMS
@@ -116,8 +116,8 @@ need no public key: the bundle carries the signature, the short-lived certificat
 transparency-log entry together.
 
 v0.4.1 was the first release signed this way, and the sequence above is what every release
-workflow since has run before publishing; `scripts/verify-release.sh` in the repository runs it byte for
-byte.
+workflow since has run before publishing. `scripts/verify-release.sh --dir <dir>` in the repository
+runs it byte for byte on a directory you downloaded into.
 
 ## Plugins from your distribution's package manager
 
@@ -161,7 +161,7 @@ Build `kuang-compile` even if you have no plugin in mind: without it on your `PA
 The workspace is 48 crates, so the first build is a decent coffee. Incremental builds after
 that are quick.
 
-`main` holds the last released state, v0.6.2, which is what this wiki documents;
+`main` holds the last released state, v0.6.3, which is what this wiki documents;
 `implementation` is where work happens and may be ahead of it. Both answer `ono --version` with
 the workspace version.
 
@@ -193,7 +193,7 @@ machine. Each packaged binary is held to the size budget of its target triple, a
 byte-reproducible:
 
 ```bash
-scripts/package.sh                                   # dist/ono_0.6.2_amd64.deb, dist/ono-0.6.2-1.x86_64.rpm
+scripts/package.sh                                   # dist/ono_0.6.3_amd64.deb, dist/ono-0.6.3-1.x86_64.rpm
 scripts/package-check.sh                             # install and run them in fresh Debian and Fedora containers
 scripts/package.sh --target aarch64-unknown-linux-gnu    # cross-build the arm64/aarch64 pair
 ```

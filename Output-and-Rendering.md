@@ -16,7 +16,7 @@ deliberately and everything is predictable; expect a table to be an API and you 
 `NO_COLOR` is honoured whenever it is set, whatever its value — the convention says so, and a
 capable terminal does not get to overrule someone who asked for plain output.
 
-The identity line (`Ono-Sendai/0.6.2  local  linux/x86_64`) and the spatial horizon that
+The identity line (`Ono-Sendai/0.6.3  local  linux/x86_64`) and the spatial horizon that
 follows it belong to the interactive shell: they are printed when `ono` starts with standard
 input on a terminal. `-c` and scripts never print them, and neither does a session whose input
 is piped in, which is what keeps scripted output deterministic. The same rule governs `map`: text into a pipe, the full-screen view only at a

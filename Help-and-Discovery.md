@@ -2,7 +2,7 @@
 
 Ono's help is generated from the same registries the shell dispatches from, so it cannot drift
 from what the shell actually does. If `help` describes it, that description is the contract —
-and every one of the 222 commands it describes runs (as of Ono 0.6.2).
+and every one of the 222 commands it describes runs (as of Ono 0.6.3).
 
 ## `help`
 
@@ -94,8 +94,8 @@ RELATED
 
 The **SAFETY** block is the one people skip and shouldn't: privilege, the provider capability
 required, and the risk class (`read`, `observe`, `mutate`, `destructive`) before you run
-anything. `--at` appears on every read-only command since v0.5 — it asks the same question of an
-earlier instant ([Time and History](Time-and-History)). The `origin` line in CONTRACT says who
+anything. `--at` appears on the read-only commands that declare it, since v0.5 — it asks the same
+question of an earlier instant ([Time and History](Time-and-History)). The `origin` line in CONTRACT says who
 declared the command: `core`, or the id of the KUANG/11 package that contributed it.
 
 `phase` is the letter of the build phase the command belongs to (A–J for the base shell, S, T and

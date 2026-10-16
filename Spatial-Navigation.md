@@ -19,7 +19,7 @@ An interactive session opens by describing where you are, before the first promp
 
 ```text
 $ ono
-Ono-Sendai/0.6.2  local  linux/x86_64
+Ono-Sendai/0.6.3  local  linux/x86_64
 SYSTEM / PC12-Ubuntu   local
 
  exits
@@ -28,11 +28,10 @@ SYSTEM / PC12-Ubuntu   local
    STORAGE        4
    CONTAINERS     0
    IDENTITY       3
-   DEVICES        215
+   DEVICES        225
 
- 199 more neighbours not shown — `near` lists them
-
-local://~/work git:implementation >
+ 209 more neighbours not shown — `near` lists them
+local://~/git/ono-sendai git:implementation >
 ```
 
 That block is not a special startup renderer. It is literally `look`, run once through the

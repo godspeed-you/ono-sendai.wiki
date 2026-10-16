@@ -17,11 +17,11 @@ in a terminal for a week before you `chsh`.
 
 **Does everything `help` describes actually run?**
 
-Yes. As of Ono 0.6.2 `get command | count` says 222, and every one of them answers with a real
+Yes. As of Ono 0.6.3 `get command | count` says 222, and every one of them answers with a real
 behaviour. What differs from command to command is *depth* — `trace container` knows only the
 image edge, `watch socket` polls — and a handful of known defects, each named with its issue. See
 [What Is Not Built Yet](What-Is-Not-Built-Yet) for the honest map. The release's own acceptance
-suite, 258 cases, is green.
+suite, 274 cases, is green.
 
 **What is all this `look` / `enter` / `map` business?**
 

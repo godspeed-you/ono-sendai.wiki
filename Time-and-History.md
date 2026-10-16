@@ -20,7 +20,7 @@ commands:
 That is why several things here refuse. A shell that answered every question about the past
 would be guessing at most of them, and a guess about what a machine was doing an hour ago is worse
 than a refusal, because you would act on it. This page describes the temporal layer as of
-Ono 0.6.2. The repository's own guide, `docs/guides/temporal.md`, goes deeper.
+Ono 0.6.3. The repository's own guide, `docs/guides/temporal.md`, goes deeper.
 
 | Command | What it does |
 |---|---|
@@ -98,8 +98,9 @@ local://~ > at event @e255
 coverage uncertain — 6 gaps
 ```
 
-For a single question, every read-only command takes `--at` — the same engine, without moving the
-session. And where no source covers what you ask about, the answer is a refusal, never an empty
+For a single question, the read-only commands that declare `--at` take it — the same engine,
+without moving the session (`help <command>` says whether one does). And where no source covers
+what you ask about, the answer is a refusal, never an empty
 table that would claim there was nothing:
 
 ```text
@@ -180,7 +181,7 @@ recorder running   healthy
   dropped              0
 ```
 
-Read the `sources` line before you rely on it. In 0.6.2 the recorder lists one source,
+Read the `sources` line before you rely on it. In 0.6.3 the recorder lists one source,
 `ono.session`: what it retains is Ono's own actions, plans and coverage markers. Process, service
 and file state are not collected into it, so `get process --at -2s` still answers
 `temporal.not_recorded` with the recorder running, and `changes --since` has no object changes to
@@ -282,7 +283,7 @@ ono: Ono-Sendai-E0201 type.mismatch `changes` needs `--since`, the instant to co
 Where one side has no evidence, a field says `unknown` and the coverage beside it. A `--since`
 older than what the store ever retained is meant to be refused with `temporal.not_recorded`, and
 one past the retention horizon with `temporal.out_of_retention`, naming the earliest instant still
-held. **In 0.6.2 that refusal is missing when the recorder is off:** `changes --since 3d` on a
+held. **In 0.6.3 that refusal is still missing when the recorder is off:** `changes --since 3d` on a
 fresh shell answers an empty success, exit 0, which reads as "nothing changed" over an interval
 nothing watched. Until that is fixed, read an empty `changes` as *unknown* unless `get recorder`
 shows a store that covers the window. See [What Is Not Built Yet](What-Is-Not-Built-Yet).
@@ -365,7 +366,7 @@ the names are kept exactly, so match on names (ADR-0610).
 | E1311 | `temporal.coverage_gap` | the question needs an interval with a material gap in it | a narrower window |
 | E1312 | `temporal.clock_uncertain` | a strict order between hosts the evidence cannot establish | |
 | E1313 | `temporal.recorder_not_running` | `stop recorder` with nothing running | |
-| E1314 | `temporal.recorder_already_running` | declared for a second `start`; in 0.6.2 a second `start recorder` reports the running recorder instead | |
+| E1314 | `temporal.recorder_already_running` | declared for a second `start`; in 0.6.3 a second `start recorder` reports the running recorder instead | |
 
 ---
 

@@ -3,8 +3,8 @@
 Type `ono`. You get a line that looks like this:
 
 ```text
-Ono-Sendai/0.6.2  local  linux/x86_64
-SYSTEM / your-host   local
+Ono-Sendai/0.6.3  local  linux/x86_64
+SYSTEM / PC12-Ubuntu   local
 
  exits
    COMPUTE        4
@@ -12,10 +12,9 @@ SYSTEM / your-host   local
    STORAGE        4
    CONTAINERS     0
    IDENTITY       3
-   DEVICES        215
+   DEVICES        225
 
- 199 more neighbours not shown — `near` lists them
-
+ 209 more neighbours not shown — `near` lists them
 local://~ >
 ```
 

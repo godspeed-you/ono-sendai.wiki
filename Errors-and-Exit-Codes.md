@@ -2,7 +2,7 @@
 
 Errors in Ono are values with stable codes. The code never changes meaning, so a script may
 match on it, and the human message may improve without breaking anything. This page describes the
-taxonomy as of Ono 0.6.2: 178 codes in the core catalogue (`docs/contracts/errors.yaml`), of which
+taxonomy as of Ono 0.6.3: 178 codes in the core catalogue (`docs/contracts/errors.yaml`), of which
 40 belong to KUANG/11. The generated
 [errors reference](https://github.com/godspeed-you/ono-sendai/blob/main/docs/reference/errors.md)
 in the repository carries the full help text of each one.

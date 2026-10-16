@@ -22,6 +22,19 @@ and the next stage gets the objects, not the pixels.
 
 ---
 
+## New in v0.6.3 — language and contract stabilization
+
+A stabilization release: the language and the contracts each promise one thing, and the
+repository checks the promise. A **function is a pipeline stage** wherever it stands, so
+`get process | mine | count` streams through the body of `mine`. **`to jsonl`** writes one JSON
+document per value the moment the value arrives, which is how a live `watch` reaches a file or a
+program. **`measure` holds nothing** unless you ask it for the median. A **refusal prints the
+fields that decided it** — the stage, the limit, the setting. **`explain "…"` is data** you can
+pipe, and it runs nothing; **`ono --complete`** answers what Tab would offer without a terminal;
+**`get process --tree`** draws a tree; **`each { … } &`** is a job. See [Pipelines](Pipelines),
+[Scripting](Scripting) and [Help and Discovery](Help-and-Discovery), and the upgrade notes on
+[Install](Install).
+
 ## New in v0.6.2 — the verification foundation
 
 A foundation release: it changes what the shell is built from and how it is proven. The binary
@@ -67,7 +80,7 @@ Start at [Changing Things](Changing-Things).
 ## New in v0.5 — time is a coordinate
 
 v0.4 gave the session a place; v0.5 gives it an instant. `at -10m` moves *when* you are and
-leaves *where* alone, `now` comes back, and every read-only command takes `--at`. `timeline`,
+leaves *where* alone, `now` comes back, and the read-only commands that declare `--at` take it. `timeline`,
 `changes`, `why`, `find event` and an opt-in recorder sit underneath, and one rule governs all of
 them: **Ono reconstructs only what its evidence supports**. Where nothing was watching, the answer
 is *unknown* — never zero, never empty, never a plausible guess — and a nearby event is never
@@ -208,9 +221,9 @@ once after v0.6.2.
 *Ono-Sendai builds the cyberspace decks in Gibson's Sprawl. The command is `ono`, the extension
 runtime is called KUANG/11, and yes, the naming is entirely on purpose. See
 [Under the Hood](Under-the-Hood) if you want the project's own documents — the specifications,
-some six hundred and forty architecture decision records, and the gate that has to go green.*
+some six hundred and sixty architecture decision records, and the gate that has to go green.*
 
-**Version documented here:** **v0.6.2**, released on 2026-09-25 — `ono --version` answers
-`ono 0.6.2`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
+**Version documented here:** **v0.6.3**, released on 2026-10-08 — `ono --version` answers
+`ono 0.6.3`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
 and aarch64 attached to it; see [Install](Install). Linux only. Every page describes the product
-as of Ono 0.6.2.
+as of Ono 0.6.3.

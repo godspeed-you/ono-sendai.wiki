@@ -19,7 +19,7 @@ Since v0.4 a linked host is also a **place** in the literal sense: it has a root
 | `--agentless` | works — *new in v0.4*; a reduced provider set that really reads a machine with no `ono` on it |
 | `plan` inside `enter link` | works — *new in v0.6*; a change plan frozen through the link and applied only there |
 
-Every command of the family runs, as of Ono 0.6.2. What is still shallow is listed honestly at
+Every command of the family runs, as of Ono 0.6.3. What is still shallow is listed honestly at
 the end of the page.
 
 ## Making one
@@ -48,7 +48,7 @@ local://~ > link host loop --transport local
 linked loop (local): job link host host-key client-key process signal file dir user group env mount filesystem device package package-source package package-source container image interface route neighbor socket connection journal log job link host host-key client-key plugin capability permission audit assistant model finding dns port service session
 ```
 
-Read that list once with care: in 0.6.2 several targets appear twice (`job`, `link`, `host`,
+Read that list once with care: in 0.6.3 several targets still appear twice (`job`, `link`, `host`,
 `host-key`, `client-key`, `package`, `package-source`), in this line and in `get link`'s
 `targets`. The duplicates are a defect of the offer's assembly and carry no meaning; each target
 is offered once in substance.

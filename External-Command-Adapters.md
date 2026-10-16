@@ -26,7 +26,7 @@ Nothing scrapes the text you see on a terminal. Each adapter rewrites the invoca
 tool's stable output format — `df --output`, `ps -o`, `ip -j`, `journalctl --output=json`,
 `git log` with a fixed format — and decodes exactly that. Where that is not possible, the tool
 runs as you typed it. This is the External Command Adaptation Layer, in the product since
-v0.3, and as of Ono 0.6.2 it covers fourteen tools.
+v0.3, and as of Ono 0.6.3 it covers fourteen tools.
 
 ## When a command is adapted
 
@@ -123,7 +123,7 @@ unknown, never invented.
 
 ## The adapters
 
-As of Ono 0.6.2 nine first-party packs carry 22 adapters for 14 tools. The generated matrix —
+As of Ono 0.6.3 nine first-party packs carry 22 adapters for 14 tools. The generated matrix —
 with every supported invocation, the version range each adapter was proven against, its schema
 and its limits — is in the repository:
 [docs/reference/adapters](https://github.com/godspeed-you/ono-sendai/blob/main/docs/reference/adapters/README.md).
