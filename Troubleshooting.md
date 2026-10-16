@@ -279,7 +279,8 @@ synchronises everywhere, `never` nowhere.
 **`Ono-Sendai-K11105 load.component_not_compiled`**
 
 A WebAssembly component package has no compiled artifact this shell can load: you placed it by
-hand, or upgraded to a shell with a different engine (every upgrade to v0.6.2 does this once).
+hand, or upgraded to a shell with a different engine (every upgrade to v0.6.2, and every upgrade
+from v0.6.2 to v0.6.3, does this once).
 The message ends with the exact command; run it:
 
 ```text

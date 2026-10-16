@@ -270,11 +270,21 @@ ono --agent                            # be the far end of a remote link
 ono --agent --listen 127.0.0.1:7734    # …over an authenticated TCP transport
 ono --agent --print-host-key           # the fingerprint a peer pins you by
 ono --print-peer-key                   # this shell's own fingerprint, for an agent's operator
+ono --complete 'get proc'              # what Tab would offer, as one JSON document (v0.6.3)
+```
+
+`ono --complete '<line>' [--cursor N]` asks the prompt's own completer about a line without a
+terminal and answers one `ono.completion/1` document; `--cursor` is a byte offset into the line
+and defaults to its end:
+
+```text
+$ ono --complete 'get proc'
+{"line":"get proc","cursor":8,"start":4,"end":8,"complete":true,"candidates":[{"text":"process","kind":"target","doc":"A running process, identified by pid and start time to survive pid reuse."}]}
 ```
 
 Useful flags: `--config <path>` to use exactly one file, `--no-config` to use none (your
-escape hatch when a config file misbehaves), `-V`, `-h`. `ono --help` lists those and
-`--print-peer-key`, and leaves out the `--agent` family — machinery for the far end of a link,
+escape hatch when a config file misbehaves), `-V`, `-h`. `ono --help` lists those,
+`--complete` and `--print-peer-key`, and leaves out the `--agent` family — machinery for the far end of a link,
 documented in [Remote Links](Remote-Links).
 
 A bare `ono` decides between "prompt" and "script" by looking at whether stdin is a terminal,
@@ -288,6 +298,39 @@ file is append-only JSON Lines that older and newer builds both read. A package 
 `/etc/shells` entry in place (ADR-0122), so a login shell survives it. The full guide is
 [`docs/MIGRATION.md`](https://github.com/godspeed-you/ono-sendai/blob/main/docs/MIGRATION.md) in
 the repository; the short version, newest first:
+
+### To v0.6.3 — compile your components once more, and read a few answers again
+
+v0.6.3 moves the WebAssembly engine from wasmtime 47.0.4 to 48.0.5. An artifact is keyed on the
+exact engine release, so every component package compiled for v0.6.2 is refused once with
+`load.component_not_compiled` (`Ono-Sendai-K11105`, `reason: incompatible`), naming the
+`kuang-compile …` command that fixes it. Run it once per component. Native-process packages, the
+Kubernetes provider among them, are unaffected.
+
+Nothing a correct v0.6.2 configuration or script relies on was removed. Some answers are stricter
+or richer (MIGRATION §11–§13):
+
+- **`history.result_cache` is a retired name** for `limits.history_bytes_total`. Setting it now
+  sets the real ceiling — it used to be read by nothing — and the shell says so once per session,
+  on standard error; `ONO_HISTORY_RESULT_CACHE` is read as `ONO_LIMITS_HISTORY_BYTES_TOTAL`.
+  Rewrite the line to silence the notice.
+- **A plain `measure` reports `median` and `percentiles` as `null`.** Add `--median` or
+  `--percentiles [90, 99]` where a script reads them.
+- **A wrongly typed evaluated argument is refused** with `type.mismatch`, where it used to be
+  dropped: `get command --verb ["get"]` no longer answers the whole registry.
+- **A refusal prints the fields that decided it** (`stage:`, `limit:`, `setting:` …) between the
+  message and the help, so a script that counted stderr lines reads a different part now; catch
+  the error instead.
+- **A materialization budget of zero is `resource.materialization_limit`** (E1103), raised before
+  the stage reads anything.
+- **`type`, `inspect`, `inspect limits` and `get context` answer typed records**, so `| to json`
+  carries every declared field, `null` included.
+- **`explain` with a quoted, braced or `$variable` subject is a producer** of
+  `ono.execution-plan/1` and never runs its subject; `get process | explain "…"` is gone.
+- **`to` takes a closed list of formats**, `jsonl` among them, and refuses a misspelt one.
+- **A background job may not change directory**: `cd` inside `… &` is refused.
+- **A redirected stream whose reader leaves ends that line with status 141**, and the shell
+  carries on.
 
 ### To v0.6.2 — compile your components once
 

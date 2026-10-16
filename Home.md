@@ -214,7 +214,7 @@ pipeline stages; `changes --since` answers an interval nothing recorded with an 
 and a few renderings are rough. `get package` speaks dpkg/apt and the RPM database through
 `dnf`, `yum` or `zypper`; other package managers are refused by name. If you are upgrading from
 v0.4.x, read the upgrade notes on [Install](Install) — a component plugin needs `kuang-compile`
-once after v0.6.2.
+once after every upgrade that changes the WebAssembly engine, v0.6.3 among them.
 
 ---
 

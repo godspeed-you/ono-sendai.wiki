@@ -274,7 +274,7 @@ mutation needs `--access <profile> --confirm`; a destructive permission is never
 a person, and no flag changes that. `remove plugin <ref>` is the same shape in reverse, one
 `ActionResult` row, and takes the package's permission decisions with it.
 
-## Components are compiled once, at install *(v0.6.2)*
+## Components are compiled once, at install *(v0.6.2; again after v0.6.3)*
 
 A `wasm-component` package ships `runtime/component.wasm` — WebAssembly, portable. What the shell
 runs is the engine's native form of it, and since v0.6.2 `ono` carries the WebAssembly runtime and
@@ -307,7 +307,8 @@ native code:
 
 - an artifact is keyed on the **exact wasmtime release** and the architecture — every engine
   upgrade, patch releases included, asks for the command once (`reason: incompatible`); an Ono
-  upgrade that keeps the engine keeps the artifacts;
+  upgrade that keeps the engine keeps the artifacts. v0.6.3 moved from wasmtime 47.0.4 to
+  48.0.5, so the upgrade to it asks once per component;
 - an artifact, its store, or any directory above them that another user could write is refused
   as `untrusted` and never loaded; a symbolic link from the store down is refused too;
 - an artifact you may not read is `unreadable`, and `kuang-compile` does not fix that — the
@@ -695,8 +696,8 @@ ono -c 'get plugin; get permission echo --all'
 ono -c 'verify plugin echo | to json'
 ```
 
-The first real package is the Kubernetes provider. The bootstrap catalog compiled into Ono 0.6.2
-names its v0.2.0 release, newer releases are on the
+The first real package is the Kubernetes provider. The bootstrap catalog compiled into Ono 0.6.3
+still names its v0.2.0 release; newer releases — v0.2.3 is current — are on the
 [provider's release page](https://github.com/godspeed-you/ono-sendai-kubernetes/releases), and
 `install plugin kubernetes` resolves it from a system package your distribution installed
 (`ono-plugin-kubernetes`), from the package cache, or from a source directory. Setting it up and
