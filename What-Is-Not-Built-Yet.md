@@ -2,30 +2,36 @@
 
 The title is kept because links point at it; the content changes shape with every release. In
 v0.2.0 this page listed 114 declared commands that refused to run. Today all 222 run, and this
-page is the honest remainder **as of Ono 0.6.2**: what is shallow, what is unproven, what is known
-to be wrong, and what is specified and not yet built. Every item was checked against the 0.6.2
-binary, and where the project tracks it the issue number is given — `gh issue view <n>` in the
+page is the honest remainder **as of Ono 0.6.3**: what is shallow, what is unproven, what is known
+to be wrong, and what is specified and not yet built. The items were checked against the 0.6.3
+release binary in a scratch environment, except where an item says otherwise, and where the
+project tracks one the issue number is given — `gh issue view <n>` in the
 [repository](https://github.com/godspeed-you/ono-sendai/issues) has the evidence.
 
-The release itself is clean by its own measure: 7 299 tests and 258 acceptance cases green,
+The release itself is clean by its own measure: 7 569 tests and 274 acceptance cases green,
 including case 152, the pathological-sockets budget that shipped red in v0.4 and is now held to
 its budget unless the same run shows the machine loaded (#189).
 
 ## Closed since this page last changed
 
+v0.6.3 closed these:
+
 | Was | Now |
 |---|---|
-| the wasm-component plugin tier did not exist | it runs, inside the WebAssembly runtime Ono embeds (ADR-0569); since v0.6.2 a component is compiled once at install by `kuang-compile` |
-| ten host API domains were absent | objects, schemas, context, views, streams, network, process and models answer; three services still refuse (below) |
-| the model broker was unwritten | `get model` answers from `~/.config/ono/kuang/models.yaml`, and a package granted `model.infer` reaches a model through the broker (ADR-0566) |
-| `get package` spoke dpkg/apt only | an RPM provider answers through `dnf`, `yum` or `zypper` (ADR-0422); `get package-source` and `refresh package-source` act on the repositories |
-| skipped-unknown counts were not surfaced | a predicate that could not be decided says so: `note: 45 values excluded because the condition could not be decided on them` |
-| contributed commands were missing from `get command` | a declared contribution is a registry entry with its package as origin |
-| `watch container` polled | it subscribes to the engine's events (`source: subscription`) |
-| `look --changes` answered `unknown` only the first time | it answers `unknown` wherever the window was not fully covered — by design since v0.5 (ADR-0775) |
-| case 152 shipped red | green (#189) |
+| a function could not stand between two pipeline stages (#191), a body of `each { … }` collected (#192), and `each { … } &` did not run (#193) | a call after a stage streams through its body, and a backgrounded block, call or program is a job with its own evaluator ([Scripting](Scripting), [Processes](Processes#jobs)) |
+| `to json` collected, so a live view could not be scripted (#214) | `to jsonl` writes one line per value as it arrives ([Live Watching](Live-Watching)) |
+| `measure` held every value for its median (#174) | it keeps constant state; `--median` and `--percentiles` ask for the distribution |
+| an evaluated option that did not fit its type was dropped (#168) | it is refused with `type.mismatch`, naming the parameter |
+| error metadata reached no screen (#180) | a refusal prints its deciding fields between message and help |
+| `resource.materialization_limit` was never raised (#183) | a budget of zero raises it before the stage reads |
+| a closed stderr could panic the shell (#163) | it cannot; a closed *stdout* still panics the text builtins (#282, below) |
+| `explain FOO=1 env` read `FOO=1` as a program, functions and aliases did not complete, and `get process --tree` rendered as a flat table (#223) | the assignment shows under `environment`, functions and aliases complete with their signature, and the tree is drawn |
+| `explain` could not hand its plan to a pipeline (#173), and global acquisition was invisible (#177) | a delimited subject makes `explain` a producer of `ono.execution-plan/1`, and `acquisition  global, moderate` is printed |
+| there was no completion without a terminal (#176), and a cut-short listing looked complete (#178) | `ono --complete` answers `ono.completion/1`, and a truncated listing ends with `…` |
+| nothing checked that a command produces the schema it declares (#149) | a generated conformance suite runs the command examples and validates every value |
+| `history.result_cache` duplicated `limits.history_bytes_total` (#175) | it is a retired name for it |
 
-## Known defects in 0.6.2
+## Known defects in 0.6.3
 
 Each of these is wrong behaviour, and none of the other pages presents it as working.
 
@@ -55,6 +61,13 @@ Each of these is wrong behaviour, and none of the other pages presents it as wor
 - The full-screen timeline has two recorded exclusions: `M` (the map at the event's time) and `C`
   (copy the reference) are not built (ADR-0781).
 
+### Files
+
+- **`remove file link/ --recursive` on a symbolic link to a directory empties the link's target**
+  and then reports `failed`. Recorded on the project's board after the release, on the
+  development line, and not re-run here against 0.6.3, because it destroys data: remove the link
+  itself, without the trailing slash and without `--recursive`.
+
 ### Change and recovery
 
 - **Recovering a removal asks for `--accept-newer-state-loss`.** `recover` on a plan that removed a
@@ -68,41 +81,68 @@ Each of these is wrong behaviour, and none of the other pages presents it as wor
 
 ### Language and pipelines
 
-- **A function cannot be invoked between two pipeline stages** (#191), a function body containing
-  `each { … }` still collects (#192), and a backgrounded `each { … }` is unsupported (#193).
+- **The collecting serializers wait forever on an endless stream.** `to json`, `to yaml`,
+  `to csv`, `to text` and `from json` neither refuse an unbounded upstream nor end, and their memory
+  grows (#283). `tail file` follows by default, so `tail file x | to json` and even
+  `tail file x --lines 5 | take 5` on a two-line file never finish; add `--follow false`, or use
+  `to jsonl`.
+- **Nothing reads JSON Lines back as a stream**: `from jsonl` does not exist (#288).
 - **Input redirection into a native transform is refused**: `sort < file` and `exec:sort < file`
   both answer `Ono-Sendai-E0001 … a stage whose arguments are expressions cannot be redirected`.
   The `exec:` prefix does not take the stage out of expression mode. `cat < file`,
   `exec:cat < file`, `exec:sort file` and `cat file | sort` work.
-- `to json` collects, so a live view cannot be scripted (#214).
-- An option whose evaluated value does not fit its declared type is dropped where it should be
-  refused (#168).
 - `wait` is not a builtin (`command not found: wait`).
-- `explain FOO=1 env` treats `FOO=1` as a program (`` `FOO=1` resolves to nothing on PATH``), and
-  functions and aliases are not completion candidates (#223).
+- Unary minus on `null` answers differently in the session and in a stage: `let r = (- null)` is
+  E0201, `each (- null)` is `null` (#284). An option written once as a word and once as an
+  expression keeps only the expression: `--x a --x (b)` is `b` (#285).
+- `explain` prints `streaming no` beside `execution streaming` for the aggregates (`count`,
+  `measure`) (#287), and its option-dependent execution classes are resolved only in the first
+  pipeline of a `&&`/`||` chain (#298).
+- `help` prints text and produces no `ono.help-page/1` value (#289), and seven
+  `enter <target>` commands that declare `ono.context/1` produce no value in a pipeline (#290).
 - `explain leave` says `` `leave` is not a native command`` and `has no target`; `leave` itself
   works.
 - `resolve command raw` and `resolve command adapt` answer `command not found`; both words work.
-- `get process --tree` streams the roots with nested `children` (visible through `to json`); at the
-  terminal it renders as a flat table (#223).
 - `join` rows are `ono.join/1` (`key`, `left`, `right`), so `select name` after a join is
   `type.unknown_field`; write `select key left.name`.
 - `diff` still reports a spurious change where several objects share a **degenerate identity** —
   `get filesystem | diff (get filesystem) | count` is `2` on a host with two identityless tmpfs
   superblocks (#167).
-- The config file's parse diagnostics lack the error name (`Ono-Sendai-E0001 expected the end of
-  the statement …`), where every other error line carries it.
-- Nothing checks that a command produces the schema it declares (#149).
-- Error metadata is never rendered by a production path (#180), and
-  `resource.materialization_limit` is declared and never constructed (#183).
+- The config file's parse diagnostics lack the error name
+  (``Ono-Sendai-E0001 expected a command, found `}` …``), where every other error line carries it.
+- The command conformance suite proves less than its count: 52 of its 111 cases may produce
+  nothing and then validate no schema (#299), and no `privilege: conditional` command —
+  `get file`, `get socket`, `get container` — is run at all (#295).
+- The E1103 help in the generated errors reference also names "requires finite input", which is
+  E0801's case; the shell raises E1103 only for a zero budget.
+
+### Jobs
+
+- **`cd <dir> &` on its own runs in the foreground** and moves the shell, and no job is made. The
+  refusal of ADR-0955 holds for `cd` inside a backgrounded function or block.
+- **A bare `fg` can miss an evaluator job**: after `my_function &`, `fg` answers
+  `there are no jobs` while `jobs` lists it. `fg %N` collects it.
+- **`bg %N` on a native job** answers `resolve.target_not_found … there is no job %1`, although
+  `jobs` lists the job.
+- **Ctrl-Z does nothing to a native job brought forward with `fg %N`**; Ctrl-C ends it. A program
+  fed by a native stream does stop (ADR-0956).
+- `fg` on a still-running plain native job (`get process | where cpu > 1 &`) loses or truncates
+  its output and reports 0 (#301); a job's relative paths follow a later `cd` in the foreground
+  (#302); and leaving the shell leaves a job's child running when it ignores SIGTERM (#303). Fixes
+  for these three are on the development line, after 0.6.3.
+- A job starts its own instance of a loaded plugin and kills it without a graceful unload (#304),
+  and the `config.*` settings of the session do not reach it: a job's table ignores
+  `render.table.max_rows`.
+- A live view holds every per-item failure until it closes, unbounded and unseen (#305).
 
 ### The binary itself
 
 - **`ono --help` leaves out `--agent`** and its family (`--listen`, `--print-host-key`,
   `--host-key`); [Install](Install) and [Remote Links](Remote-Links) document them.
-- **A closed pipe can panic the shell.** When the reader has gone before `ono` writes —
-  `ono -c help | head -3` on a busy machine — the shell panics with
-  `failed printing to stdout: Broken pipe` and exits 101. A closed *stderr* panics it too (#163).
+- **A closed stdout can panic the builtins that print text.** When the reader has gone before
+  `help` writes — `ono -c 'help' | head -c0` — the shell panics with
+  `failed printing to stdout: Broken pipe` and exits 101 (#282). Native pipelines end with 141
+  instead, and a closed stderr no longer panics anything.
 - `ETXTBSY` becomes exit 126 with "found and not executable" (#186).
 
 ### Adapters
@@ -141,6 +181,11 @@ See [External Command Adapters](External-Command-Adapters).
   `--source path:<dir>` searched successfully, and `path:~/…` is not expanded.
 - The `native-isolated` tier (seccomp and Landlock around a native package) is not built: a
   native package runs as your user without kernel isolation. See [Plugins](Plugins-KUANG-11).
+- The bootstrap catalog compiled into 0.6.3 still names the Kubernetes provider's v0.2.0;
+  v0.2.3 is current.
+- `install plugin ./pkg` at the prompt records its source as the relative `path:./pkg`, so a later
+  reinstall from another directory resolves differently (recorded on the board after the release;
+  not re-run here, because it installs a plugin).
 
 ## Still shallow, by family
 
@@ -165,7 +210,6 @@ behave as [Spatial Navigation](Spatial-Navigation) describes. Rough edges:
   dump first, so on a host with thousands of sockets `take 1` costs what the full listing costs.
 - `watch socket` polls (`source: poll`); there is no `sock_diag` subscription. `watch interface`
   and `watch route` do subscribe.
-- The `config.*` settings of a session do not reach a job started with `&`.
 
 ### Containers and packages
 
@@ -195,7 +239,7 @@ Run `explain` first, then the command as root, and read the row.
 ## Specified, not built
 
 The specifications for the next four tranches are written and checksummed in the repository's
-`docs/specs/`, and nothing of them ships in 0.6.2:
+`docs/specs/`, and nothing of them ships in 0.6.3:
 
 | Spec | Subject | Tracked in |
 |---|---|---|
