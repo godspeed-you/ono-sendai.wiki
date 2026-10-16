@@ -209,8 +209,7 @@ plan, a refusal is a structured error that names itself, and nothing is faked.
 
 Read [What Is Not Built Yet](What-Is-Not-Built-Yet) before you get attached. The short version:
 the mutations that need root have been proven to *refuse* correctly and are unproven as
-succeeding; `trace container` knows only the image edge; a function cannot sit between two
-pipeline stages; `changes --since` answers an interval nothing recorded with an empty success;
+succeeding; `trace container` knows only the image edge; `changes --since` answers an interval nothing recorded with an empty success;
 and a few renderings are rough. `get package` speaks dpkg/apt and the RPM database through
 `dnf`, `yum` or `zypper`; other package managers are refused by name. If you are upgrading from
 v0.4.x, read the upgrade notes on [Install](Install) — a component plugin needs `kuang-compile`

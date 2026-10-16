@@ -162,11 +162,36 @@ local://~ > if true { let inner = 5 }; echo "[$inner]"
 A `for` variable, `each`'s `@`, a function's parameters and a `catch` name are always fresh in
 their own block and shadow an outer name.
 
-**A function cannot sit in the middle of a pipeline yet** (issue #191). It can produce a
-stream (`top | select pid name`) and it can end one, but `get process | mine` refuses with
-E0201 as if `mine` were a program reading bytes. Put the transform inside the function, or
-write the stages out. Relatedly, a function whose body uses `each` gathers its whole result
-before handing it on (issue #192), so it does not stream.
+**A function between two stages reads the stream through its body** (since v0.6.3, ADR-0951).
+The call feeds what arrives into the first stage of the body, value by value, and the body's
+output flows on into the stages after the call. Nothing is collected on the way, and a body built
+on `each { … }` streams as one built on `where` does (ADR-0950):
+
+```text
+local://~ > fn big() { where memory > 100MiB }
+local://~ > get process | big | sort memory desc | take 3 | select pid name memory
+    PID  NAME             MEMORY
+3486774  2.1.286      354.88 MiB
+1526594  2.1.286      311.90 MiB
+   2329  gnome-shell  228.42 MiB
+local://~ > fn doubled() { each { @ * 2 } }
+local://~ > echo "[1,2,3]" | from json | doubled | to json
+[2,4,6]
+```
+
+The rule is about the body, and it is checked before anything runs: the body must be one
+pipeline whose first stage reads a stream. A body that starts by producing values of its own, or
+with a program, is refused by name:
+
+```text
+local://~ > fn top() { get process | sort memory desc | take 1 }
+local://~ > get process | top
+ono: Ono-Sendai-E0201 type.mismatch `top` cannot read the stream in front of it: `get` produces values of its own and reads no input stream
+  a function between two stages reads its input through its body, which must be one pipeline whose first stage reads a stream — `fn top() { where … }` (ADR-0951); `top` is where the stream arrives
+```
+
+At the head of a pipeline the same `top` is a producer (`top | select pid name`), and
+`explain "get process | big | count"` names the call as a user function and says that it streams.
 
 ## What does work well
 

@@ -113,17 +113,18 @@ VALUE
 8
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > top | select pid name
-   PID  NAME
-855671  2.1.286
+    PID  NAME
+3486774  2.1.286
 ```
 
 Two things differ from bash. A function is called *as a command* — `double 4`, not
 `double(4)`; the calls an expression accepts are the three built-ins `now()`, `age(t)` (how
 long ago an instant was) and `between(t, from, to)`. And an untyped parameter arrives as a
 word, so `fn double(n) { ($n * 2) }` fails with `type.mismatch cannot multiply string and
-int` — type the parameter (`n: Int`) when you mean a number. One more limit, for now: a
-function can start a pipeline and end one, and it cannot sit between two stages
-(`get process | mine` refuses with E0201). See [Scripting](Scripting).
+int` — type the parameter (`n: Int`) when you mean a number. A function can start a pipeline, end
+one, and stand between two stages: `get process | big | count` with `fn big() { where memory >
+100MiB }` streams through the body. The body has to begin with a stage that reads a stream; one
+that does not is refused with E0201 before anything runs. See [Scripting](Scripting).
 
 ### `<` and `>` mean two things, and the shell knows which
 

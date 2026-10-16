@@ -38,7 +38,7 @@ Plus the operators you already know:
 cmd &&  other     run other only if cmd succeeded
 cmd ||  other     run other only if cmd failed
 cmd ;   other     two statements
-cmd &             detach into a job
+cmd &             detach into a job — a program, a block, a function call or a whole pipeline
 ```
 
 ## Argument modes — the one idea to internalise
@@ -291,8 +291,8 @@ VALUE
 8
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > top | select pid name
-   PID  NAME
-855671  2.1.286
+    PID  NAME
+3486774  2.1.286
 ```
 
 `echo (double(4))` is refused, and the refusal lists what an expression can call:
@@ -303,8 +303,10 @@ ono: Ono-Sendai-E0101 resolve.command_not_found no function to call at 6..15
   an expression can call `now()` takes 0, `age()` takes 1, `between()` takes 3; a user function is called as a command (spec §19.3, ADR-0070)
 ```
 
-A function can open a pipeline (`top | select …`) and close one; it cannot yet sit between
-two stages — `get process | mine` refuses with E0201 (issue #191).
+A function can open a pipeline (`top | select …`), close one, and since v0.6.3 stand between two
+stages: `get process | big | count` feeds the stream into the first stage of `big`'s body, which
+must be able to read one (`fn big() { where memory > 100MiB }`). A body that cannot is refused with
+E0201 before anything runs (ADR-0951); [Scripting](Scripting) has the samples.
 
 **`now()` is a timestamp, and timestamps are literals.** The specification's
 `where modified < now() - 7d` runs:
@@ -316,8 +318,12 @@ local://~ > get file /etc/hostname | where modified < now() - 7d | select path
 PATH
 /etc/hostname
 local://~ > let when = 2026-01-01T00:00:00Z; $when | type | to json
-[{"type":"timestamp","schema":null,"fields":null}]
+[{"subject":null,"type":"timestamp","schema":null,"fields":null,"code":null}]
 ```
+
+`type` answers an `ono.type-info/1` record (since v0.6.3), so `to json` carries every field the
+schema declares, `null` ones included; `subject` names the command when `type` is asked about one
+(`type get process`).
 
 `age(t)` is `now() - t`, and `between(t, from, to)` asks whether an instant falls inside a
 window, both ends included. An argument that is not an instant makes either answer unknown:
