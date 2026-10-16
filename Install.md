@@ -305,7 +305,9 @@ v0.6.3 moves the WebAssembly engine from wasmtime 47.0.4 to 48.0.5. An artifact 
 exact engine release, so every component package compiled for v0.6.2 is refused once with
 `load.component_not_compiled` (`Ono-Sendai-K11105`, `reason: incompatible`), naming the
 `kuang-compile …` command that fixes it. Run it once per component. Native-process packages, the
-Kubernetes provider among them, are unaffected.
+Kubernetes provider among them, are unaffected. They run as processes of your user account under
+Ono's confinement, which is not a complete filesystem or network sandbox; install them only from
+sources you are willing to run as yourself ([Plugins](Plugins-KUANG-11)).
 
 Nothing a correct v0.6.2 configuration or script relies on was removed. Some answers are stricter
 or richer (MIGRATION §11–§13):
