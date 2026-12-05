@@ -106,7 +106,7 @@ PIPELINE
    input        bytes
    output       stream<ono.filesystem/1>
    demand       structured (`where available < 10GiB` consumes objects)
-   adaptation   adapted by org.ono.compat.coreutils.df with limits: `uuid` is not reported by df; `label` is not reported by df; `read_only` is not reported by df; `device_number` is not reported by df; `device` is not reported by df
+   adaptation   adapted by org.ono.compat.coreutils.df with limits: `uuid` is not reported by df; `label` is not reported by df; `read_only` is not reported by df; `device_number` is not reported by df; `device` is not reported by df; the version of /usr/bin/df is checked when the command runs, against >=8.21: planning runs nothing
    argv         df --block-size=1 --output=source,fstype,size,used,avail,target
    candidates   org.ono.compat.coreutils.df (the only candidate)
    streaming    yes

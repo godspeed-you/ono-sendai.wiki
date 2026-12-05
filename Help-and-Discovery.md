@@ -252,7 +252,7 @@ PIPELINE
    input        bytes
    output       stream<ono.process/1>
    demand       structured (`where cpu > 1` consumes objects)
-   adaptation   adapted by org.ono.compat.procps.ps with limits: `executable` is not reported by ps; `group` is not reported by ps; `cpu_window` is not reported by ps; `cwd` is not reported by ps; `service` is not reported by ps; `container` is not reported by ps; `pid_namespace` is not reported by ps
+   adaptation   adapted by org.ono.compat.procps.ps with limits: `executable` is not reported by ps; `group` is not reported by ps; `cpu_window` is not reported by ps; `cwd` is not reported by ps; `service` is not reported by ps; `container` is not reported by ps; `pid_namespace` is not reported by ps; the version of /usr/bin/ps is checked when the command runs, against >=3.3: planning runs nothing
    argv         ps -o pid=,ppid=,user=,stat=,pcpu=,rss=,vsz=,nlwp=,etimes=,args=
    candidates   org.ono.compat.procps.ps (the only candidate)
    streaming    yes

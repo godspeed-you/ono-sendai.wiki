@@ -392,7 +392,9 @@ the agent's host:
 ono -c 'add client-key sha256:... --label my-laptop'
 ```
 
-That grants observation and nothing else. To let the client perform one action, name it:
+That grants observation and nothing else. Since Ono 0.7.1, observation does not include the content of
+the agent account's files or the values of its environment: `--allow file.read` and `--allow env.read`
+grant those by name, and a secret-named environment variable is never served. To let the client perform one action, name it:
 `set client-key sha256:... --allow service.manage`. `get client-key` lists what is authorized and
 `remove client-key` revokes. Skip the step and the client is refused with `Ono-Sendai-E1202
 remote.unauthorized`, and the refusal carries the fingerprint to add — so the migration is

@@ -394,9 +394,13 @@ local://~ > link host 127.0.0.1:7734 --transport tcp; get link | select transpor
 [{"transport":"tcp","mode":"agent","state":"connected","authenticated":true,"transport_trust":"pinned"}]
 ```
 
-`add client-key` grants observation and nothing else. One action at a time is granted by its
+`add client-key` grants observation and nothing else. Since Ono 0.7.1, observation does not include file
+content or environment values: `--allow file.read` and `--allow env.read` grant those by name. One action at a time is granted by its
 exact capability id — `set client-key sha256:… --allow service.manage` — and `remove client-key`
-revokes, so the client's next connection is refused. The store is a plain, strictly parsed file,
+revokes, so the client's next connection is refused and the agent ends its open sessions within
+about a second. A narrowed grant applies to the client's next connection; to cut an open one off,
+remove the key and wait for the agent's audit record of the ended connection before adding it back
+(adding it back sooner keeps the open session with its old grant), or restart the agent. The store is a plain, strictly parsed file,
 `~/.config/ono/authorized_clients`; a malformed line refuses the whole file, which is never read as
 empty.
 
@@ -471,8 +475,8 @@ what you may then do.
 ### Client authorization
 
 On the agent's host, `add client-key <fingerprint> --label laptop` records that an authenticated
-client may connect, and what it may do: observation by default, and exactly the action capability
-ids granted by name with `set client-key <fingerprint> --allow <capability>`. This is the only
+client may connect, and what it may do: observation by default — which since Ono 0.7.1 excludes file content and environment values —
+and exactly the capability ids granted by name with `set client-key <fingerprint> --allow <capability>`. This is the only
 thing on this list that grants authority. An authenticated client nobody authorized is refused
 with `Ono-Sendai-E1202 remote.unauthorized`, and the refusal names its fingerprint so you can
 paste it into `add client-key`.
