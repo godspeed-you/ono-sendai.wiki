@@ -1,7 +1,8 @@
 # Data Transforms
 
-The verbs that live in the middle of a pipeline. All of them are expression-mode heads, so bare
-field names need no quoting, and all of them run in this build — `tail`, `join` and `diff`
+The verbs that live in the middle of a pipeline. The transforms are expression-mode heads, so
+bare field names need no quoting (`to`, `from` and `format` read words, see
+[The Language](The-Language)), and all of them run in this build — `tail`, `join` and `diff`
 included, with the caveats noted at the bottom.
 
 | Command | Status | What it does |
@@ -63,7 +64,7 @@ form more often than you would guess, because two paths that end in the same wor
 
 ```text
 local://~ > get process | select pid name user.name
-ono: Ono-Sendai-E0202 type.unknown_field ono.selection/1 declares `name` twice
+ono: error: Ono-Sendai-E0202 type.unknown_field ono.selection/1 declares `name` twice
 ```
 
 ## `sort`
@@ -88,8 +89,10 @@ Bounded: it has to see the end of the input.
 ```text
 local://~ > get process | group state
 KEY       COUNT
-sleeping    194
-idle         72
+sleeping    226
+idle         76
+running       2
+zombie        4
 ```
 
 Returns Group records, not preformatted headings — so you can keep piping.
@@ -180,8 +183,13 @@ front of it.
 to json | to jsonl | to yaml | to csv | to text | to bytes
 ```
 
-The formats are a closed list, and a misspelt one is refused with the nearest name
-(`` `to` has no `jsn` … did you mean `to json`? ``).
+The formats are a closed list, and a misspelt one is refused with the nearest name:
+
+```text
+local://~ > get process | to jsn
+ono: error: Ono-Sendai-E0201 type.mismatch `to` has no `jsn`
+  help: did you mean `to json`?
+```
 
 ```text
 get process | take 2 | select pid name | to json
@@ -219,6 +227,15 @@ local://~ > get process | take 2 | select pid name | to jsonl
 {"pid":2,"name":"kthreadd"}
 ```
 
+`to json` and `to jsonl` write DEL, the C1 controls and every invisible format character (a
+zero-width space, a bidirectional control) as `\uXXXX` escapes *(new in v0.7)*, as JSON already
+writes the C0 controls; the document parses to the same value:
+
+```text
+local://~ > printf '["tab\\u0009 del\\u007f zw\\u200b"]' | from json | to json
+["tab\t del\u007f zw\u200b"]
+```
+
 Nothing reads JSON Lines back as a stream yet: `from jsonl` does not exist (#288).
 
 What `to` emits is the *interop* encoding: plain fields, no schema id, no provenance block.
@@ -243,6 +260,9 @@ VALUE
 ```
 
 `--headers` treats the first CSV row as field names. There is no `from text`.
+
+A decimal number in JSON reads as the nearest `f64` (since v0.6.4, ADR-0961), so
+`1.04858e132` is held as the number that was sent, and `to json` writes it back as that number.
 
 ## `format` — rendering on purpose
 
@@ -278,19 +298,22 @@ Options: `--columns pid name`, and `--max-rows N`, which truncates visibly:
 ```text
 local://~ > get process | take 3 | format table --max-rows 1
 PID  NAME      CPU     MEMORY  USER
-  1  systemd  0.6%  17.82 MiB  root
-... 2 more
+  1  systemd  0.3%  17.43 MiB  root
+showing 1 of 3 values (2 more hidden from display only)
 ```
 
-Without `--max-rows` the table reads `render.table.max_rows` (default 1000; see
-[Configuration](Configuration)). `format` never changes the values; it only decides how they
-look. There is no `format json` — serialising is `to`'s job, and the error message lists what
-`format` does know:
+`--max-rows` is the only thing that cuts a `format table` or `format list` *(since v0.7)*:
+without it every value is rendered, whatever `render.table.max_rows` says. That setting bounds
+only what a terminal shows, and a pipe, a file and `ono -c` get every value; bound those with
+`take`. See [Configuration](Configuration) and [Output and Rendering](Output-and-Rendering).
+A rendering returned by `format` is laid out at 80 columns, whatever the terminal's width.
+`format` never changes the values; it only decides how they look. There is no `format json` —
+serialising is `to`'s job, and the error message lists what `format` does know:
 
 ```text
 local://~ > get process | format json
-ono: Ono-Sendai-E0201 type.mismatch `format` has no `json`
-  `format` knows table, list, tree, raw, hex
+ono: error: Ono-Sendai-E0201 type.mismatch `format` has no `json`
+  help: `format` knows table, list, tree, raw, hex
 ```
 
 ## `view` — browse it
@@ -309,9 +332,10 @@ local://~ > get process | view table
 local://~ > @ | inspect
 ```
 
-Selection never changes pipeline data — the view consumes a stream that has already been
-produced. Where output is not a terminal, `view` falls back to the plain rendering of the same
-values, so a script that inherits one keeps working and nothing interactive hides in a pipeline.
+Ctrl-C leaves the view with status 130 and picks nothing *(since v0.7)*. Selection never changes
+pipeline data — the view consumes a stream that has already been produced. Where output is not
+a terminal, `view` falls back to the plain rendering of the same values, so a script that
+inherits one keeps working and nothing interactive hides in a pipeline.
 
 ## `inspect` and `type`
 
@@ -359,8 +383,16 @@ sides, and `--kind` is `inner` (default), `left`, `right` or `outer`. Each row i
 `ono.join/1` record — `key`, `left`, `right` — and deliberately no flat merge, so no
 field-collision rule is frozen before a use case justifies one; reach into `left.` and `right.`
 with `select`.
-The key must exist on both sides: joining processes to sockets `--on pid` reports
-`no field pid on this record` for `ono.socket/1` (the process lives under `socket.process`).
+The key must exist on both sides: joining processes to sockets `--on pid` fails for
+`ono.socket/1`, whose process lives under `socket.process`:
+
+```text
+local://~ > get process | take 2 | join (get socket) --on pid
+ono: error: Ono-Sendai-E0202 type.unknown_field no field `pid` on this record
+  the same error for 901 more values
+  target: ono.socket/1 {inode: 8575}
+  help: `ono.socket/1` declares no such field
+```
 
 ## `diff`
 
@@ -391,18 +423,28 @@ VALUE
 0
 local://~ > get filesystem | diff (get filesystem) | count
 VALUE
-2
+10
 local://~ > get filesystem | diff (get filesystem) | select change key
 CHANGE   KEY
+changed  [null, tmpfs]
+changed  [null, tmpfs]
 changed  [null, none]
+changed  [null, none]
+changed  [null, tmpfs]
+removed  [null, tmpfs]
+removed  [null, tmpfs]
 removed  [null, none]
+removed  [null, none]
+removed  [null, tmpfs]
 ```
 
-Those two rows are the `none`-source filesystems, which have no uuid and no distinguishing
-source, so they collide; the same happens for two mounts sharing a target
-(`/proc/sys/fs/binfmt_misc` is mounted by both `systemd-1` and `binfmt_misc`). Where the schema's
-identity really identifies the object, `diff` is quiet. Where it does not, read `left` and
-`right` before believing a `changed` row.
+Those rows are anonymous filesystems — `tmpfs` mounts and the `none`-source ones — which have
+no uuid and no distinguishing source, so they collide. Since v0.6.4 `get filesystem` answers
+once per superblock, so two tmpfs mounts are two rows that share one degenerate identity, and
+there are more such pairs to collide than before. The same happens for two mounts sharing a
+target (`/proc/sys/fs/binfmt_misc` is mounted by both `systemd-1` and `binfmt_misc`). Where the
+schema's identity really identifies the object, `diff` is quiet. Where it does not, read `left`
+and `right` before believing a `changed` row.
 
 Note that `tail`, `join` and `diff` are also ordinary Unix programs, and the binding rule in
 [Pipelines](Pipelines) means `cat file | tail -5` still runs `/usr/bin/tail` perfectly well:

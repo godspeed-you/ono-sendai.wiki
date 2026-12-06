@@ -1,6 +1,7 @@
 # Recipes
 
-Things that work today, each one run against Ono 0.6.2. Steal freely.
+Things that work today, checked against Ono 0.8.0: the ones that only read were run, the ones
+that change something were checked with `explain "…"`. Steal freely.
 
 ## Triage a machine you just logged into
 
@@ -161,6 +162,9 @@ remove file *.bak
 # follow a log; --lines first, then whatever is appended
 tail file /var/log/syslog --lines 20 | take 40
 
+# a whole file as one value: at most 128 MiB, and a device or a socket is refused
+read file /etc/hostname
+
 # symlinks and their targets
 get dir /etc | where kind == "symlink" | select name target
 ```
@@ -191,6 +195,10 @@ get package bash | select name version installed
 get package | where installed == true | count
 find package vim | take 5 | select name description
 get device --kind block | where size > 1GiB | select path size
+
+# move one installed package to the newest version its repositories offer (as root)
+plan set package curl --latest
+set package curl --latest
 ```
 
 ## Name and port checks
@@ -208,6 +216,9 @@ get process | select pid name memory | to csv > procs.csv
 get service | where state == "failed" | select name | to json
 get process | to json | jq '.[0].name'
 get process | select name | to text --field name | sort | uniq -c
+
+# a file gets every value, whatever render.table.max_rows says; bound it with take
+get process | sort memory desc | take 20 | select pid name memory | to csv > top20.csv
 ```
 
 ## Familiar tools, typed
@@ -261,7 +272,17 @@ enter link loop
 get process | sort memory desc | take 5
 get service | where state == "failed" | count
 leave
+
+# on the agent's host: let an observing client read files and the environment too
+set client-key <fingerprint> --allow file.read --allow env.read
 ```
+
+Since v0.7.1 a client added with `add client-key` observes without reading file content or
+environment values; `--allow` sets the exact list, so name every action the client should keep.
+Inside a link frame, `get job`, `get link` and `get host` answer from this session; what the
+agent account's shell holds — its plugins, grants, permissions and audit — is not served over a
+link (`get plugin` there is `resolve.target_not_found`): ask in a shell on that host. See
+[Remote Links](Remote-Links).
 
 ## Interactive moves worth learning
 
@@ -322,8 +343,8 @@ Where nothing covered the instant you ask about, the answer is a refusal, never 
 
 ```text
 local://~ > get process --at -10m
-ono: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-10-05T06:39:05.798042633Z for host:PC12-Ubuntu
-  ono.session did not answer; ono.recorder did not answer (disabled)
+ono: error: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-12-06 14:35:23 +01:00 for host:example
+  help: ono.session did not answer; ono.recorder did not answer (disabled)
 ```
 
 ## Plan before you change
@@ -342,7 +363,7 @@ protection
   PROTECTED ↔  byte-consistent
 …
 verification
-  file /home/william/.cache/wiki-work/a2/tree/notes.txt exists == false
+  file /home/operator/notes.txt exists == false
 
 approval
   none required

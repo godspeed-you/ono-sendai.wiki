@@ -27,8 +27,8 @@ echo My\ Documents
 ```
 
 External programs, real `pipe(2)` between them, PTY allocation for full-screen software,
-process groups, signals, `Ctrl-C`, `Ctrl-Z`, `fg`, `bg`. `vim`, `htop` and `ssh` behave. `$?`
-works, and `$status` is the same variable with a name you can say out loud.
+process groups, signals, `Ctrl-C`, `Ctrl-Z`, `fg`, `fg %N`, `bg`. `vim`, `htop` and `ssh` behave.
+`$?` works, and `$status` is the same variable with a name you can say out loud.
 
 ## What changed, and why you will forgive it
 
@@ -80,8 +80,8 @@ local://~ > echo $n
 264
 local://~ > let hot = get process | where pid == 1
 local://~ > $hot | select pid name
-PID  NAME
-  1  systemd
+pid  1
+name systemd
 ```
 
 Nothing was printed when `let` ran; the pipeline's stream became the binding. Parentheses
@@ -113,8 +113,8 @@ VALUE
 8
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > top | select pid name
-    PID  NAME
-3486774  2.1.286
+pid  7637
+name claude-desktop
 ```
 
 Two things differ from bash. A function is called *as a command* — `double 4`, not
@@ -145,12 +145,33 @@ idea that makes the rest of the syntax stay simple.
 
 ```text
 local://~ > nonesuch | cat
-ono: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
-  no keyword, native command or executable on PATH answers to this name
+ono: error: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
+  help: no keyword, native command or executable on PATH answers to this name
 ```
 
 Bash runs `cat`, produces empty output, and exits 0 — so a typo in stage one silently succeeds.
 Ono refuses the whole pipeline before any of it runs.
+
+Every error has that shape *(since v0.7)*: `ono: error:`, the stable code, the name a script
+catches (`catch e { $e.name }`), the message, and then only the labelled lines the error carries —
+`target:`, one `caused by:` per cause, `help:`.
+
+### Jobs end with the shell
+
+`sleep 30 &` and `jobs` work as you expect, and every backgrounded line is a job — a native
+pipeline as much as a program — with an evaluator of its own (since v0.6.4). Two things differ
+from bash. A job's relative paths mean the directory it was started in, so a `cd` in the
+foreground does not move it. And every job ends with the shell: on `exit`, end of input,
+`SIGHUP` or `SIGTERM`, each process group gets `SIGTERM`, then `SIGKILL` after one bounded grace
+period. There is no `disown`; a program meant to outlive the shell belongs to a service manager
+(`systemd-run --user …`). A job that ended unsuccessfully reads `failed` in `jobs`, `get job` and
+the prompt *(since v0.7)*.
+
+### A pasted newline does not run the line
+
+A paste lands on the command line and waits for Enter *(since v0.7)*, newlines included; Ctrl-C
+discards it. A newline hidden in something you copied from a web page, or a paste end forged
+inside the pasted text, runs nothing you have not seen.
 
 ### Structured values do not become text by accident
 
@@ -231,6 +252,7 @@ curl -s https://example.com/api | from json | where status == "open"
 | wondering what is on port 8080 | `find place --where local.port == 8080` |
 | `ss -ltnp` then `lsof` then `ps` to trace one connection | `find place --where local.port == 8080 \| take 1 \| enter`, then `follow process` |
 | `apt update` | `get package-source \| refresh package-source` (`--dry-run` shows the command it would run) |
+| `apt install --only-upgrade curl` | `set package curl --latest` (as root; `plan set package curl --latest` shows it first) |
 | `snapper create` / `zfs snapshot` before a risky change | `plan <the change>`, then `protect` — Ono takes the snapshot the plan calls for |
 | `snapper undochange` / `zfs rollback` | `recover <plan>`, then `apply` the recovery plan |
 
@@ -256,14 +278,20 @@ expects a word list will get a place description instead.
 ## Things to keep in bash for now
 
 - Your `.bashrc` logic. Ono's config file is a different language. You *can* pick a theme
-  (`theme.name`) and turn the branch segment off (`prompt.vcs`), but the shape of the prompt is
-  not yours to write yet. [Configuration](Configuration)
+  (`theme.name`), turn the branch segment off (`prompt.vcs`) and choose how the directory is
+  spelled (`prompt.path`: `smart`, `full` or `name`), but the shape of the prompt is not yours to
+  write yet. `NO_COLOR` removes colour and keeps the layout; `ono --plain` gives the plain look
+  and keeps the line editor. [Configuration](Configuration)
 - Scripts you cannot afford to port. `#!/bin/bash` keeps working, and `ono` runs them like any
   other program.
 
 ## Things worth stealing immediately
 
 - `explain <anything>` before you run it.
+- Tab twice. The second Tab opens a guidance region under the line *(new in v0.7)*: the command's
+  usage, its input and output types, whether it mutates and at what risk, then the candidates with
+  their kind, type and description. Esc leaves the line as it was.
+  [First Five Minutes](First-Five-Minutes) shows one.
 - `get process | view table`, arrows, Enter, leave, then `@ | inspect`.
 - `watch process` instead of `watch -n1 ps aux`, because rows update rather than the screen
   flashing.

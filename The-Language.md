@@ -18,7 +18,7 @@ restart service nginx
 get file ./src --recursive
 ```
 
-Verbs are a curated vocabulary of 80 words (`help verbs`); targets are the 72 nouns
+Verbs are a curated vocabulary of 80 words (`help verbs`); targets are the 76 nouns
 (`help targets`). A module reuses an existing verb whenever the meaning matches, which is why
 you can guess `stop service` correctly after learning `stop process`.
 
@@ -40,6 +40,10 @@ cmd ||  other     run other only if cmd failed
 cmd ;   other     two statements
 cmd &             detach into a job — a program, a block, a function call or a whole pipeline
 ```
+
+Every backgrounded line is a job with an evaluator of its own (since v0.6.4): its relative paths
+mean the directory it started in, `fg %N` collects its values once with its status, and every
+job ends with the shell. [Scripting](Scripting) has the details.
 
 ## Argument modes — the one idea to internalise
 
@@ -142,14 +146,14 @@ true
 local://~ > echo (1GB == 1000MB)
 true
 local://~ > get process | where memory > 10s
-ono: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
-ono: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
-…
+ono: error: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
+  the same error for 308 more values
+  target: ono.process/1 {pid: 1, started: 2026-12-05 15:18:54 +01:00}
 ```
 
-Dimensions are checked when values meet, so the mismatch is reported once for every row the
-comparison sees, and the pipeline exits 1. A misspelled field is caught earlier, before
-anything runs, because the producer declared its fields.
+Dimensions are checked when values meet, so the mismatch fails every row the comparison sees,
+and the pipeline exits 1; the report names the first and counts the others. A misspelled field
+is caught earlier, before anything runs, because the producer declared its fields.
 
 The binary and decimal families are both accepted and are *not* the same thing, which is the
 correct amount of pedantry for a systems tool. `m` is minutes; there is no month suffix,
@@ -172,7 +176,7 @@ applied only to the word's own source text.
 
 ```text
 local://~ > echo ~/projects
-/home/you/projects
+/home/operator/projects
 local://~ > echo *.txt
 notes.txt report.txt
 ```
@@ -214,8 +218,8 @@ objects stay objects:
 ```text
 local://~ > let hot = get process | where pid == 1
 local://~ > $hot | select pid name
-PID  NAME
-  1  systemd
+pid  1
+name systemd
 local://~ > let n = get process | count
 local://~ > echo $n
 264
@@ -291,16 +295,16 @@ VALUE
 8
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > top | select pid name
-    PID  NAME
-3486774  2.1.286
+pid  7637
+name claude-desktop
 ```
 
 `echo (double(4))` is refused, and the refusal lists what an expression can call:
 
 ```text
 local://~ > echo (double(4))
-ono: Ono-Sendai-E0101 resolve.command_not_found no function to call at 6..15
-  an expression can call `now()` takes 0, `age()` takes 1, `between()` takes 3; a user function is called as a command (spec §19.3, ADR-0070)
+ono: error: Ono-Sendai-E0101 resolve.command_not_found no function to call at 6..15
+  help: an expression can call `now()` takes 0, `age()` takes 1, `between()` takes 3; a user function is called as a command (spec §19.3, ADR-0070)
 ```
 
 A function can open a pipeline (`top | select …`), close one, and since v0.6.3 stand between two
@@ -313,7 +317,7 @@ E0201 before anything runs (ADR-0951); [Scripting](Scripting) has the samples.
 
 ```text
 local://~ > echo (now())
-2026-10-05T06:51:32.999456221Z
+2026-12-06T13:42:24.688770145Z
 local://~ > get file /etc/hostname | where modified < now() - 7d | select path
 PATH
 /etc/hostname

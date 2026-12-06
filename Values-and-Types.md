@@ -48,8 +48,10 @@ A record is a map with a stable schema and a semantic type name. `get process` p
 | `memory` / `virtual_mem` | `bytesize?` | RSS and VSZ |
 | `threads` | `int?` | |
 | `started` | `timestamp?` | part of the identity |
+| `start_ticks` | `int?` | the kernel's start time in clock ticks since boot; it does not move when the wall clock is stepped (since v0.6.4) |
 | `cwd` | `path?` | null when not readable by you |
 | `service` | `ref<ono.service/1>?` | null when the process belongs to none |
+| `container` | `ref<ono.container/1>?` | null outside a container, and for a rootless container's processes (since v0.7.1) |
 
 `type` tells you a schema without you having to look it up:
 
@@ -164,16 +166,22 @@ process is small" is exactly the ambiguity this shell exists to remove.
 ## Tables are a rendering, never a value
 
 ```text
-local://~ > get process | where pid == 1 | select pid name cpu memory user
-PID  NAME      CPU     MEMORY  USER
-  1  systemd  0.6%  17.82 MiB  root
+local://~ > get process | where pid in [1, 2] | select pid name cpu memory user
+PID  NAME       CPU     MEMORY  USER
+  1  systemd   0.0%  17.43 MiB  root
+  2  kthreadd  0.0%        0 B  root
 ```
 
-Column widths, ordering and truncation never leak into pipeline semantics. On a narrow terminal
-the same stream renders as stacked `label value` records rather than a table of `sy...` cells,
-and piped it renders as plain deterministic values — identical data, different number of
-characters. Truncation is always
-visible, and copying or serialising still gives you the whole value. See
+Column widths, ordering and truncation never leak into pipeline semantics. At a terminal
+narrower than 80 columns a table that does not fit starts from four fields, under 60 from three,
+and its last line names what was left out (`hidden at this width: …`); identity, safety state
+and outcome columns stay *(since v0.7)*. A single object is drawn as a record labelled by its
+field names. Piped, the same stream renders as plain deterministic values with every column —
+identical data, different number of characters. Truncation is always visible as `...`, and
+copying or serialising still gives you the whole value. Text from outside is drawn inert: a
+control character, DEL or an invisible format character in a file name, a process name or any
+other value appears as a visible escape such as `\u{1b}` *(since v0.7)*, and the value itself
+keeps its bytes. See
 [Output and Rendering](Output-and-Rendering).
 
 Two consequences worth knowing:
@@ -197,7 +205,7 @@ runs as written:
 
 ```text
 local://~ > echo (now())
-2026-10-05T06:51:32.999456221Z
+2026-12-06T13:42:24.688770145Z
 local://~ > get file /etc/hostname | where modified < now() - 7d | select path
 PATH
 /etc/hostname

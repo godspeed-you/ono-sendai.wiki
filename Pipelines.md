@@ -13,6 +13,25 @@ get process | where memory > 1GiB | sort memory desc | take 10
 Values move through bounded asynchronous channels with real backpressure. A slow consumer slows
 the producer down instead of letting an infinite stream eat your RAM.
 
+A `where` directly after a producer can be answered partly at the source *(new in v0.6.4)*. A
+provider declares which fields and operators it can decide itself; the `where` offers it its
+leading field-against-literal comparisons and still decides every record that comes back.
+`explain` names what was handed over:
+
+```text
+local://~ > explain "get journal | where priority <= 3 | take 5"
+PIPELINE
+1. get journal
+   command      ono.journal.get
+   provider     systemd-journal
+   …
+   note         hands the provider `systemd-journal` the comparison `priority <= 3` of the `where` after it, which the provider declared it can decide at its source; the `where` still decides every record (ADR-0980)
+…
+```
+
+The journal asks `journalctl --priority`, so the same records arrive far sooner. The setting
+`providers.pushdown = false` turns the handover off.
+
 **Streaming transforms** — `where`, `select`, `take`, `skip`, `each` — produce output as input
 arrives.
 
@@ -22,11 +41,11 @@ and the refusal names what decided it:
 
 ```text
 local://~ > watch process | count
-ono: Ono-Sendai-E0801 stream.unbounded_operation `count` requires finite input; the upstream is declared unbounded
+ono: error: Ono-Sendai-E0801 stream.unbounded_operation `count` requires finite input; the upstream is declared unbounded
   stage: count
   requires: finite input
   upstream: unbounded
-  bound the stream first, for example `| take 100 | count …`, or give `count` an explicit window
+  help: bound the stream first, for example `| take 100 | count …`, or give `count` an explicit window
 ```
 
 So bound it, and it works:
@@ -79,8 +98,8 @@ The boundary is explicit by design, in both directions.
 
 ```text
 local://~ > get process | head -3
-ono: Ono-Sendai-E0201 type.mismatch `get process` produces objects, and the next stage is a program that reads bytes
-  choose the representation: `… | to json | …` (spec §12.3)
+ono: error: Ono-Sendai-E0201 type.mismatch `get process` produces objects, and the next stage is a program that reads bytes
+  help: choose the representation: `… | to json | …` (spec §12.3)
 
 local://~ > get process | to json | head -c 20
 [{"pid":1,"ppid":nul
@@ -111,7 +130,10 @@ printf 'a,b\n1,2\n' | from csv
 There is a real cost here worth knowing: the byte carry across the seam is buffered. A program
 whose output you parse with `from` has to finish before the first parsed value appears, even if
 the next stage is `take 1`. Streaming that seam is on the project's board, not hidden in a
-comment.
+comment. The buffer is bounded by `limits.command_capture_bytes` (256 MiB by default, since
+v0.6.4): a program that writes more than that between two stages is refused with
+`resource.byte_limit`, and the shell stays the size it was. Raise the setting deliberately for
+such a line.
 
 ### Which `sort` did I just get?
 
@@ -130,8 +152,17 @@ c
 That is `/usr/bin/sort`, exactly as it should be. `get process | sort memory desc` is the
 transform. `ono:sort` forces the transform anywhere, and `exec:sort file` forces the program.
 A redirected `sort` is refused with a parse error in this build — both `exec:sort < file` and
-`sort < file` answer E0001, because `sort` is read as an expression-mode head. Give the program
-the file as an argument (`exec:sort file`) or pipe it in (`cat file | sort`).
+`sort < file` answer E0001, because `sort` is read as an expression-mode head:
+
+```text
+local://~ > sort < /etc/hostname
+ono: error: Ono-Sendai-E0001 parse.syntax a stage whose arguments are expressions cannot be redirected (line 1, column 6)
+  sort < /etc/hostname
+       ^
+  help: serialize the stream first, then redirect: `| to text > file`
+```
+
+Give the program the file as an argument (`exec:sort file`) or pipe it in (`cat file | sort`).
 
 `to`, `from` and `format` declare `any`/`bytes` input, so they bind on both sides of the seam —
 which is what makes `echo '[1,2]' | from json | count` work.
@@ -158,8 +189,8 @@ stage's — of a pipeline that ran.
 
 ```text
 local://~ > nonesuch | cat; echo $status
-ono: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
-  no keyword, native command or executable on PATH answers to this name
+ono: error: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
+  help: no keyword, native command or executable on PATH answers to this name
 127
 ```
 
@@ -190,12 +221,14 @@ ono.process/1[1, 2026-10-01T07:02:54.28Z] process/1 systemd  failed
 
 Read-side partial failure works the same way: a process that exits between being listed and
 being read lands on the stream's error channel *with its identity*, and the stream keeps
-running.
+running. A pid you name is asked for directly (since v0.6.4), and when no process has it, the
+error names the object it is about on its `target:` line:
 
 ```text
 local://~ > get process 3999999 | count; echo $status
-ono: Ono-Sendai-E0301 io.not_found /proc/3999999/stat: No such file or directory (os error 2)
-  the process was listed and then read; it exited in between
+ono: error: Ono-Sendai-E0301 io.not_found /proc/3999999/stat: No such file or directory (os error 2)
+  target: process 3999999
+  help: no process has pid 3999999; `get process` lists the ones that are running
 1
 ```
 
@@ -222,28 +255,36 @@ Field names are checked against the declared output schema *before* the producer
 
 ```text
 local://~ > get process | where cpy > 1
-ono: Ono-Sendai-E0202 type.unknown_field unknown field `cpy` on Process
-  perhaps: cpu
+ono: error: Ono-Sendai-E0202 type.unknown_field unknown field `cpy` on Process
+  help: perhaps: cpu
 ```
 
 Nothing was enumerated. On a machine with 40 000 files in the target directory, this is the
 difference between a typo and a coffee break.
 
 Unit dimensions are checked later, when the values meet. A comparison across dimensions
-reports E0203 for every row it sees, lets none through, and the pipeline exits 1:
+fails on every row it sees, lets none through, and the pipeline exits 1. Since v0.7 a failure
+that many values raise alike is reported once, with a line counting the others:
 
 ```text
 local://~ > get process | where memory > 10s
-ono: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
-ono: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
-…
+ono: error: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
+  the same error for 308 more values
+  target: ono.process/1 {pid: 1, started: 2026-12-05 15:18:54 +01:00}
 ```
 
 ## Cancellation
 
 Ctrl-C propagates through native pipelines and becomes the right signal for external processes.
-Values already delivered stay valid; the stream reports `stream.cancelled` and stops. A
-detached `watch` that nobody is reading does not keep a netlink socket open forever.
+Values already delivered stay valid, the stream stops, and the line ends with status 130. Since
+v0.7 Ctrl-C at a live view ends it without an error line; a `stream.cancelled` that is not your
+own Ctrl-C is still reported, and `catch` still sees it. A detached `watch` that nobody is reading
+does not keep a netlink socket open forever.
+
+`take` stops what feeds it. A KUANG/11 package's target streams too *(new in v0.6.5)*:
+`get <contributed target> | take N` returns on the Nth value and stops the package. A package
+command that stops short of its answer without being asked fails with `stream.cancelled` and
+status 1, after the values it sent, so a truncated answer never reads as a complete one.
 
 ---
 

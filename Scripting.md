@@ -49,8 +49,8 @@ instead:
 
 ```text
 local://~ > get process | stop process
-ono: Ono-Sendai-E0701 safety.confirmation_required `stop process` would act on 266 objects, which is more than the bulk threshold of 100
-  nothing was changed. Write `--confirm` to act on all 266 (spec §17.4), or narrow the selection
+ono: error: Ono-Sendai-E0701 safety.confirmation_required `stop process` would act on 266 objects, which is more than the bulk threshold of 100
+  help: nothing was changed. Write `--confirm` to act on all 266 (spec §17.4), or narrow the selection
 ```
 
 Nothing was changed. A cron job that would have hung waiting for a TTY fails visibly instead,
@@ -62,9 +62,23 @@ you mean it:
 get process | where name == "worker" | stop process --confirm
 ```
 
+`--confirm` counts wherever it is written on the command, and it takes the next word only when
+that word is `true` or `false`. A KUANG/11 package's command declared `risk: destructive` needs
+it on every run *(since v0.6.5)*, in a script, a job and at a terminal alike; without it the run
+is refused with `safety.confirmation_required` before the package is loaded.
+
 To see what such a line would touch before a script commits to it, run it once with `plan` in
 front — `plan stop process …` lists the targets and the protection and changes nothing. See
 [Changing Things](Changing-Things).
+
+**Jobs end with the script.** A line ending in `&` is a job with an evaluator of its own, and
+its relative paths mean the directory it was started in, whatever a later `cd` does (since
+v0.6.4). `fg %N` waits for it and shows its values once, with the status the line ended with,
+and `get job` reads `failed` for a job that ended unsuccessfully *(since v0.7)*; a filter on
+`state == "done"` sees only the ones that succeeded. When the script ends, so does every job it
+started: each process group gets `SIGTERM`, then `SIGKILL` after one bounded grace period. There
+is no `disown`; a program meant to outlive the script belongs to a service manager
+(`systemd-run --user …`).
 
 ## Values, functions, aliases
 
@@ -77,12 +91,17 @@ local://~ > echo $n
 264
 local://~ > let hot = get process | where pid == 1
 local://~ > $hot | select pid name
-PID  NAME
-  1  systemd
+pid  1
+name systemd
 ```
+
+At a terminal a single object is drawn as a record, labelled by its field names *(since v0.7)*;
+a script, a pipe and `-c` draw the same value as a one-row table.
 
 `$(…)` inside a string and `(…)` around a pipeline are the same capture at expression scale:
 `echo "one is $(echo pid-1)"` prints `one is pid-1`, `let s = (printf hello)` binds `hello`.
+What a capture collects from a program is bounded by `limits.command_capture_bytes` (256 MiB by
+default, since v0.6.4); a program that writes more is refused with `resource.byte_limit`.
 
 **Functions are called as commands.** Parameters go in parentheses and should carry a type,
 because an untyped parameter arrives as a word:
@@ -98,14 +117,14 @@ VALUE
 2
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > top | select pid name
-   PID  NAME
-855671  2.1.286
+pid  7637
+name claude-desktop
 ```
 
 A function shadows a program of the same name (`fn ls() { echo shadowed }; ls`), and
 `resolve command double` reports `function`. Inside an expression only the built-ins `now()`,
-`age(t)` and `between(t, from, to)` can be called; `echo (double(4))` is `no function to
-call`.
+`age(t)` and `between(t, from, to)` can be called; `echo (double(4))` is refused with
+`resolve.command_not_found` and `no function to call`.
 
 **Aliases expand once, and `explain` shows the expansion:**
 
@@ -124,7 +143,7 @@ PIPELINE
 
 ```text
 local://~ > let t = (now()); echo $t
-2026-10-05T06:51:32.999456221Z
+2026-12-06T13:42:04.917588474Z
 local://~ > get file /etc/hostname | where modified < now() - 7d | select path
 PATH
 /etc/hostname
@@ -170,10 +189,10 @@ on `each { … }` streams as one built on `where` does (ADR-0950):
 ```text
 local://~ > fn big() { where memory > 100MiB }
 local://~ > get process | big | sort memory desc | take 3 | select pid name memory
-    PID  NAME             MEMORY
-3486774  2.1.286      354.88 MiB
-1526594  2.1.286      311.90 MiB
-   2329  gnome-shell  228.42 MiB
+    PID  NAME                MEMORY
+2619172  cargo-deb         1.05 GiB
+2618993  cargo-deb       959.88 MiB
+   7637  claude-desktop  453.37 MiB
 local://~ > fn doubled() { each { @ * 2 } }
 local://~ > echo "[1,2,3]" | from json | doubled | to json
 [2,4,6]
@@ -186,8 +205,8 @@ with a program, is refused by name:
 ```text
 local://~ > fn top() { get process | sort memory desc | take 1 }
 local://~ > get process | top
-ono: Ono-Sendai-E0201 type.mismatch `top` cannot read the stream in front of it: `get` produces values of its own and reads no input stream
-  a function between two stages reads its input through its body, which must be one pipeline whose first stage reads a stream — `fn top() { where … }` (ADR-0951); `top` is where the stream arrives
+ono: error: Ono-Sendai-E0201 type.mismatch `top` cannot read the stream in front of it: `get` produces values of its own and reads no input stream
+  help: a function between two stages reads its input through its body, which must be one pipeline whose first stage reads a stream — `fn top() { where … }` (ADR-0951); `top` is where the stream arrives
 ```
 
 At the head of a pipeline the same `top` is a producer (`top | select pid name`), and
@@ -259,9 +278,15 @@ get service | where state == "failed" | restart service | where status == failed
 ## Determinism
 
 Redirected and piped output is deterministic: no identity line, no colour, no cursor control,
-no interactive view. A `view` stage in a script falls back to plain rendering and leaves alone
-a terminal that is not there. That is a rule the shell enforces, not a habit it
-happens to have.
+no interactive view, no result footer and no progress line. A `view` stage in a script falls
+back to plain rendering and leaves alone a terminal that is not there. The shell enforces this
+as a rule.
+
+Since v0.7 a pipe, a file and `ono -c` get **every** value: `render.table.max_rows` (1000 by
+default) bounds only what a terminal shows. A script that relied on v0.6's cut to keep a file
+short gets the whole result now; bound it with `take`. Errors on standard error read
+`ono: error: <code> <name> <message>`, then labelled `target:`, `caused by:` and `help:` lines.
+Match a failure by its code or its name (`catch e { $e.name }`), never by the whole line.
 
 ## When to use bash instead
 

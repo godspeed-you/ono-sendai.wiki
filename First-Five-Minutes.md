@@ -3,8 +3,8 @@
 Type `ono`. You get a line that looks like this:
 
 ```text
-Ono-Sendai/0.6.3  local  linux/x86_64
-SYSTEM / PC12-Ubuntu   local
+Ono-Sendai/0.8.0  local  linux/x86_64
+SYSTEM / example       local
 
  exits
    COMPUTE        4
@@ -12,9 +12,9 @@ SYSTEM / PC12-Ubuntu   local
    STORAGE        4
    CONTAINERS     0
    IDENTITY       3
-   DEVICES        225
+   DEVICES        217
 
- 209 more neighbours not shown — `near` lists them
+ 201 more neighbours not shown — `near` lists them
 local://~ >
 ```
 
@@ -30,11 +30,10 @@ them. Nothing in this shell moves you somewhere without telling you.
 
 ```text
 local://~ > get process | sort memory desc | take 3 | select pid name memory
-
     PID  NAME                MEMORY
-   2329  gnome-shell     350.89 MiB
-   3595  claude-desktop  346.03 MiB
-2471336  2.1.286         334.50 MiB
+   7637  claude-desktop  453.37 MiB
+2383031  2.1.327         402.50 MiB
+2357944  2.1.327         374.71 MiB
 ```
 
 Four stages, no `awk`, no guessing which column is which. `sort memory desc` sorted by a byte
@@ -48,13 +47,14 @@ local://~ > get process | where memory > 500MiB | select pid name memory
 ```
 
 `500MiB` is a value with a dimension. Compare it against a duration and the comparison
-fails — once for every row it meets, because the units are checked when the values arrive:
+fails for every row it meets, because the units are checked when the values arrive. The report
+names the first row and counts the rest:
 
 ```text
 local://~ > get process | where memory > 10s
-ono: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
-ono: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
-…
+ono: error: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
+  the same error for 308 more values
+  target: ono.process/1 {pid: 1, started: 2026-12-05 15:18:54 +01:00}
 ```
 
 The pipeline exits 1 and no row passes. Misspell a field and the shell refuses before
@@ -62,9 +62,12 @@ enumerating a single process, because `get process` already declared what it pro
 
 ```text
 local://~ > get process | where cpy > 1
-ono: Ono-Sendai-E0202 type.unknown_field unknown field `cpy` on Process
-  perhaps: cpu
+ono: error: Ono-Sendai-E0202 type.unknown_field unknown field `cpy` on Process
+  help: perhaps: cpu
 ```
+
+Every error reads that way: `ono: error:`, a stable code, the name a script can catch, the
+message, then only the labelled lines it carries — `target:`, `caused by:`, `help:`.
 
 One honest detail while we are here: `cpu` in `get process` is the share over the process's
 *whole lifetime*, and the record carries `cpu_window` beside it saying exactly which window that
@@ -97,6 +100,26 @@ feature here; it is part of the value.
 local://~ > type get process
 ```
 
+You do not have to remember any of it while typing. The first Tab completes; the second opens a
+guidance region under the line *(new in v0.7)* with the facts `help` and `explain` read, then
+the candidates:
+
+```text
+local://~ > get process --
+usage     get process [pid] [name] [--user <ref<ono.user/1>>] [--group <ref<ono.group/1>>] [--tre...
+types     null → stream<ono.process/1>
+mutation  no · risk read
+more      help get process  ·  explain <line>  ·  inspect <value>
+  --at      option  string  Evaluate at this instant without changing the session's coordinate — ...
+  --group   option  ref<ono.group/1>  Restrict to processes whose effective group is this one.
+  --sample  option  duration  Measure `cpu` over this interval instead of over each process's lif...
+  --tree    option  bool  Emit the parent/child structure rather than a flat stream: the roots on...
+  --user    option  ref<ono.user/1>  Restrict to processes of one user.
+```
+
+Tab steps through the candidates, PageUp and PageDown turn pages, and Esc leaves the line exactly
+as it was. Nothing runs until you press Enter.
+
 ## 4. Ask what would happen, without it happening
 
 ```text
@@ -119,6 +142,7 @@ PIPELINE
    input        stream<ono.process/1>
    output       stream<ono.process/1>
    streaming    yes
+   execution    streaming
    privilege    none
 
 3. stop process
@@ -130,6 +154,14 @@ PIPELINE
    streaming    yes
    privilege    conditional
    risk         mutate
+
+
+MUTATION
+   stage        3. stop process
+   operation    signal TERM
+   targets      null | stream<ono.process/1>
+   risk         mutate
+   privilege    conditional
 ```
 
 Nothing was stopped. `explain` is a plan, and it is the fastest way to learn the shell — every
@@ -206,15 +238,15 @@ out:
 ```text
 local://~ > enter compute
 local/compute://~ > look
-COMPUTE / your-host   local/compute
+COMPUTE / example       local/compute
 
  exits
-   processes      261
-   services       585
+   processes      305
+   services       576
    jobs           0
-   cgroups        unsupported — no provider answers for cgroups
+   cgroups        154
 
- 796 more neighbours not shown — `near` lists them
+ 960 more neighbours not shown — `near` lists them
 local/compute://~ > up
 local://~ >
 ```
@@ -243,15 +275,32 @@ as `get process --service nginx` — but it stays put while you work. `leave` po
 
 ## 9. Point at what is on screen
 
-Every row of the last result is numbered by position:
+Every row of the last result is numbered by position, and at a terminal a result of objects
+ends with a line that names it *(new in v0.7)*:
 
 ```text
-local://~ > get process | sort memory desc | take 5
-local://~ > @1 | inspect
-local://~ > @-1 | where memory > 1GiB
+local://~ > get process | sort memory desc | take 3
+    PID  NAME             CPU      MEMORY  USER
+   7637  claude-desktop  0.0%  447.82 MiB  operator
+2383031  2.1.327         1.7%  395.60 MiB  operator
+2357944  2.1.327         1.9%  391.27 MiB  operator
+3 Process values  result 2 (@-1)
+local://~ > @1 | select pid name
+pid  7637
+name claude-desktop
+local://~ > @-2 | where memory > 400MiB | select pid name memory
+pid    7637
+name   claude-desktop
+memory 447.82 MiB
 ```
 
-`@1` is row one, `@-1` is the previous result. And if you would rather use the arrow keys:
+`@1` is row one of the last result. `@-1` is the previous result and `@-2` the one before; the
+footer tells you what to type, and the number after `@-` grows as later commands are retained.
+`result 2` is a label. A result stays reusable while it is among the last 16, within the
+history's byte limits and younger than a day (`limits.history_results`,
+`limits.history_result_age_ms`); after that `@-N` fails with `result.expired` and runs nothing
+again to answer it. `-c`, scripts, pipes
+and files never print the footer. And if you would rather use the arrow keys:
 
 ```text
 local://~ > get process | view table
@@ -311,6 +360,10 @@ the translation table, or [The Language](The-Language) if you want to know why
 Two more doors open from here. [Time and History](Time-and-History) asks what the machine
 looked like ten minutes ago (`get process --at -10m`, or `at -10m` for the whole session), and [Changing Things](Changing-Things)
 shows a change before it happens.
+
+If you want the result, a side view and the command line on one screen, `ono deck` opens the
+same shell as a full-screen workspace *(new in v0.8)*; F10 brings you back to this prompt with the
+same session. [The Deck](The-Deck) explains it. A script named `deck` runs as `ono ./deck`.
 
 And before you build anything ambitious, skim [What Is Not Built Yet](What-Is-Not-Built-Yet).
 Every declared command runs in this build, but a few are shallower than their contract reads,
