@@ -9,6 +9,7 @@ presentations, no surprises.
 | `watch process`, `watch socket`, `watch service`, `watch host` | works | yes |
 | `watch file`, `watch user`, `watch group`, `watch interface`, `watch route`, `watch mount`, `watch link` | works | no — the runtime's default interval |
 | `watch container` | works, with a catch (below) | no |
+| `watch <target a KUANG/11 package contributes>` | refused — `provider.unsupported` *(since v0.6.5)* | — |
 
 Every target answers the same event shape:
 
@@ -31,8 +32,32 @@ local://~ > watch file ./src --recursive
 local://~ > watch interface
 ```
 
-Ctrl-C ends it. Rows update in place, the screen repaints at most every 250 ms, and a tick that
-changed nothing repaints nothing — no flicker, no artificial motion.
+Ctrl-C ends it, without an error line, with status 130 (v0.7). At a terminal that can be
+repainted, rows update in place, the screen repaints at most every 250 ms, and a tick that
+changed nothing repaints nothing — no flicker, no artificial motion. The table is one region
+below the line that started it, as many rows as the terminal's height less four: the line that
+started it, the header, the preview note and the line the cursor waits on keep their rows, so the view never
+takes the whole screen and its frames do not pile up in the scrollback — under tmux the history
+holds the table once (v0.7, ADR-1278).
+
+At a plain or dumb terminal (`--plain`, `TERM=dumb`, no `TERM` at all) `watch` runs too, since
+v0.7: it appends the rows that changed, and a line `removed <identity>` for a row that went away:
+
+```text
+local://~ > watch process 1 --every 1s
+PID  NAME      CPU     MEMORY  USER
+  1  systemd  0.3%  17.43 MiB  root
+PID  NAME      CPU     MEMORY  USER
+  1  systemd  0.0%  17.43 MiB  root
+…
+```
+
+In [the Deck](The-Deck), a live view is drawn in the result area, and its header says
+`Live view · updated 12:41:10`; a finished result's header says when it was captured.
+
+A target a KUANG/11 package contributes has no `watch`: `watch <target>` refuses with
+`provider.unsupported` and names `get <target>` of an unbounded target as the live read a package
+offers (v0.6.5, ADR-1013).
 
 ## Piped
 
@@ -61,12 +86,12 @@ closes, a `head` that has seen enough — that line ends with status 141 and the
 Ctrl-Z on a program fed by `to jsonl` files it as a stopped job and gives the prompt back
 (ADR-0956).
 
-An unbounded live stream aimed at a file, with no serializer, is refused with the fix named:
+Off a terminal, an unbounded live stream with no serializer is refused with the fix named:
 
 ```text
-local://~ > watch process --every 1s > /dev/null
-ono: Ono-Sendai-E0801 stream.unbounded_operation a live stream needs a representation when nobody is watching it
-  write it as it arrives with the streaming serializer — `watch process | to jsonl` — or bound it with `take` (spec §18.3, ADR-0954)
+$ ono -c 'watch process --every 1s' | cat
+ono: error: Ono-Sendai-E0801 stream.unbounded_operation a live stream needs a representation when nobody is watching it
+  help: write it as it arrives with the streaming serializer — `watch process | to jsonl` — or bound it with `take` (spec §18.3, ADR-0954)
 ```
 
 Aimed at a program, it is the seam's usual E0201, whose help still names `to json`; for a live
@@ -76,11 +101,11 @@ Bounded transforms need a bound, for the same reason, and the refusal names what
 
 ```text
 local://~ > watch process | count
-ono: Ono-Sendai-E0801 stream.unbounded_operation `count` requires finite input; the upstream is declared unbounded
+ono: error: Ono-Sendai-E0801 stream.unbounded_operation `count` requires finite input; the upstream is declared unbounded
   stage: count
   requires: finite input
   upstream: unbounded
-  bound the stream first, for example `| take 100 | count …`, or give `count` an explicit window
+  help: bound the stream first, for example `| take 100 | count …`, or give `count` an explicit window
 ```
 
 `measure` is the exception: it keeps constant state, and on a live stream it answers after every
@@ -213,7 +238,11 @@ VALUE
 
 A detached live view is a job like any other — listed by `jobs` and by `get job` (as
 `kind: native`), brought forward with `fg`, ended with Ctrl-C from there or with `kill %N`,
-which cancels a native job exactly as it signals an external one.
+which cancels a native job exactly as it signals an external one. Since v0.6.4 every backgrounded
+line is a job with an evaluator of its own, `fg %N` collects it once with its status, and every
+job ends with the shell. Since v0.6.5 `kill %N` also ends a job blocked reading from a KUANG/11
+package, and the package instance stays loaded. A live job brought to the foreground is drawn in
+the same bounded region as `watch` itself.
 
 Cancellation is the only way a live query ends: Ctrl-C, the consumer going away, or the job
 being killed. It propagates through the pipeline and stops the provider's subscription, so
