@@ -2,8 +2,9 @@
 
 Errors in Ono are values with stable codes. The code never changes meaning, so a script may
 match on it, and the human message may improve without breaking anything. This page describes the
-taxonomy as of Ono 0.6.3: 178 codes in the core catalogue (`docs/contracts/errors.yaml`), of which
-40 belong to KUANG/11. The generated
+taxonomy as of Ono 0.8.0: 181 codes in the core catalogue (`docs/contracts/errors.yaml`), of which
+39 carry the KUANG/11 prefix `Ono-Sendai-K11`. Three arrived after v0.6.3: `io.busy` (E0305,
+v0.6.4) and the two result-reference codes E2001 and E2002 (v0.7). The generated
 [errors reference](https://github.com/godspeed-you/ono-sendai/blob/main/docs/reference/errors.md)
 in the repository carries the full help text of each one.
 
@@ -11,31 +12,50 @@ in the repository carries the full help text of each one.
 
 ```text
 local://~ > get process | select cpy
-ono: Ono-Sendai-E0202 type.unknown_field unknown field `cpy` on Process
-  perhaps: cpu
+ono: error: Ono-Sendai-E0202 type.unknown_field unknown field `cpy` on Process
+  help: perhaps: cpu
 ```
 
-The first line carries three parts, in this order. `Ono-Sendai-E0202` is the code.
-`type.unknown_field` is the name — the machine-readable selector that `try`/`catch` and predicates
-over error values use, printed on the line itself since v0.6. The rest of the first line is the
-message. The last indented line is help, which is usually the actual answer.
+The first line is the headline, and it carries four parts in this order. `error` is the
+severity, as a word; colour, where there is any, only repeats it. `Ono-Sendai-E0202` is the code.
+`type.unknown_field` is the name — the machine-readable selector that `try`/`catch` and
+predicates over error values use, printed on the line itself since v0.6. The rest of the line is
+the message.
 
-Between the two, a refusal prints the fields that decided it, one `key: value` line each (since
-v0.6.3, ADR-0938) — the stage that refused, the ceiling and the limit, what was consumed, the
-setting that holds the limit, and for a plugin or a link the control or the reason that denied
-it. They are the same fields the error value carries in its `metadata`, printed at a terminal and
-redirected alike:
+Under the headline come only the parts the error carries, each labelled (since v0.7, ADR-1236):
+`target:` names the object the error is about, one `caused by:` line per error it was raised
+from, outermost first, and `help:` says what to do about it — usually the actual answer. An error
+without help shows no help line; nothing is made up to fill a gap. v0.6 wrote the headline
+without `error:` and the help unlabelled, so a script that matched the whole stderr line has to
+follow; one that matches the code or the name is unaffected.
+
+```text
+local://~ > read file /no/such/file
+ono: error: Ono-Sendai-E0301 io.not_found /no/such/file: No such file or directory (os error 2)
+  target: /no/such/file
+```
+
+Between the headline and the labelled lines, a refusal prints the fields that decided it, one
+`key: value` line each (since v0.6.3, ADR-0938) — the stage that refused, the ceiling and the
+limit, what was consumed, the setting that holds the limit, and for a plugin or a link the control
+or the reason that denied it. They are the same fields the error value carries in its `metadata`,
+printed at a terminal and redirected alike:
 
 ```text
 local://~ > set config limits.materialize_items = 10; get process | sort pid | count
-ono: Ono-Sendai-E1101 resource.item_limit sort reached its 10 values budget after 11 values
+ono: error: Ono-Sendai-E1101 resource.item_limit sort reached its 10 values budget after 11 values
   stage: sort
   ceiling: values
   limit: 10
   consumed: 11
   setting: limits.materialize_items
-  narrow the input, or raise `limits.materialize_items` deliberately
+  help: narrow the input, or raise `limits.materialize_items` deliberately
 ```
+
+When several values of a stream raise the same error, it is reported once, with a line counting
+the others — `the same error for 293 more values` — and failures that say different things are
+each reported (since v0.7). An instant in a message reads as the wall clock in the session's
+zone, as the prompt and the tables read it; the message `catch` sees is unchanged.
 
 A script reads them from the error, never from the text: `catch e { $e.metadata }`. Counting
 stderr lines (`2>&1 | head -2`) reads a different part of a refusal since v0.6.3.
@@ -67,18 +87,18 @@ The distinction exists so the line editor can tell "still typing" from "wrong".
 | E0103 | `resolve.ambiguous` | two contributed commands claim one name; qualify it |
 | E0104 | `resolve.not_in_build` | the command belongs to a tier this build was compiled without *(new in v0.6.2)* |
 
-E0101 carries a second line that says where it looked:
+E0101 carries a help line that says where it looked:
 
 ```text
 local://~ > nonesuch
-ono: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
-  no keyword, native command or executable on PATH answers to this name
+ono: error: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
+  help: no keyword, native command or executable on PATH answers to this name
 local://~ > echo:emit
-ono: Ono-Sendai-E0101 resolve.command_not_found unknown namespace `echo`
-  the namespaces are `ono:`, `exec:`, `fn:` and a loaded package's name (ADR-0011, spec §31.22)
+ono: error: Ono-Sendai-E0101 resolve.command_not_found unknown namespace `echo`
+  help: the namespaces are `ono:`, `exec:`, `fn:` and a loaded package's name (ADR-0011, spec §31.22)
 local://~ > get nonesuch
-ono: Ono-Sendai-E0102 resolve.target_not_found `get` has no target `nonesuch`
-  `help get` lists its targets
+ono: error: Ono-Sendai-E0102 resolve.target_not_found `get` has no target `nonesuch`
+  help: `help get` lists its targets
 ```
 
 E0104 is the answer of the static **core build** (see [Install](Install)) to a command of a tier
@@ -88,7 +108,11 @@ interface (spec v0.4), which this core build of ono does not include``, and the 
 found, and not executable here. The full build never produces it.
 
 `enter` is the one verb that never answers E0102: every `enter` is a navigation, so a failed one
-answers `spatial.not_found` (E1001, below).
+answers `spatial.not_found` (E1001, below). An unknown target is E0102 inside a pipeline too
+since v0.7: `get frobnicate | take 1` fails as `get frobnicate` does, where v0.6 reported
+`adapter.required_for_structured_pipeline`. Over a link, since v0.7.1, an agent serves none of its
+account's shell-session state: `get host`, `get job`, `get plugin`, `get audit` and the other
+session targets find no provider inside a link frame and answer E0102.
 
 ### Type — `type.*`, E0201–E0203
 
@@ -104,34 +128,38 @@ and a background job that would change directory (ADR-0955):
 
 ```text
 local://~ > get command --verb ["get"]
-ono: Ono-Sendai-E0201 type.mismatch `--verb` of `get command` is declared `string`, and its value is a `list`
-  give `--verb` a `string`; `help get command` lists what each parameter takes
+ono: error: Ono-Sendai-E0201 type.mismatch `--verb` of `get command` is declared `string`, and its value is a `list`
+  help: give `--verb` a `string`; `help get command` lists what each parameter takes
 local://~ > fn go() { cd /etc }
 local://~ > go &
 [%1]
 local://~ > fg %1
-ono: Ono-Sendai-E0201 type.mismatch a background job cannot change the working directory: `cd` would move the shell with it
-  a job runs where it was started; `cd` before backgrounding it, or give the program its directory (`make -C <dir>`, `sh -c 'cd <dir> && …'`) (ADR-0955)
+ono: error: Ono-Sendai-E0201 type.mismatch a background job cannot change the working directory: `cd` would move the shell with it
+  help: a job runs where it was started; `cd` before backgrounding it, or give the program its directory (`make -C <dir>`, `sh -c 'cd <dir> && …'`) (ADR-0955)
 ```
 
 A value that fits behaves as the word would: `--verb ("get")`, or `--verb $verb` holding a string.
+E0201 is also how `add`, `remove` and `set package` refuse a package name or version that is not
+exactly one package (since v0.6.6, ADR-1084) — a name beginning with `-`, a glob or a provide on
+an rpm host — and how `add client-key`, `set client-key --label` and host pinning refuse a label
+that is not one word (since v0.7.1, ADR-1441).
 
 E0202 also answers a setting that does not exist, and E0201 a setting given the wrong type, or a
 command missing a value it needs:
 
 ```text
 local://~ > set config no.such.key = 1
-ono: Ono-Sendai-E0202 type.unknown_field there is no setting `no.such.key`
-  `get config` lists every setting
+ono: error: Ono-Sendai-E0202 type.unknown_field there is no setting `no.such.key`
+  help: `get config` lists every setting
 local://~ > set config render.table.max_rows = "many"
-ono: Ono-Sendai-E0201 type.mismatch `render.table.max_rows` is an int, and a string is not one
-  `render.table.max_rows` is declared as int; the setting keeps its current value
+ono: error: Ono-Sendai-E0201 type.mismatch `render.table.max_rows` is an int, and a string is not one
+  help: `render.table.max_rows` is declared as int; the setting keeps its current value
 local://~ > changes
-ono: Ono-Sendai-E0201 type.mismatch `changes` needs `--since`, the instant to compare against
-  `changes --since 10m` or `changes --since 12:00` (v0.5 §13.1)
+ono: error: Ono-Sendai-E0201 type.mismatch `changes` needs `--since`, the instant to compare against
+  help: `changes --since 10m` or `changes --since 12:00` (v0.5 §13.1)
 ```
 
-### I/O and permission — `io.*`, E0301–E0304
+### I/O and permission — `io.*`, E0301–E0305
 
 | Code | Name | Meaning |
 |---|---|---|
@@ -139,10 +167,24 @@ ono: Ono-Sendai-E0201 type.mismatch `changes` needs `--since`, the instant to co
 | E0302 | `io.permission_denied` | the operating system refused |
 | E0303 | `io.already_exists` | it exists and would have been overwritten |
 | E0304 | `io.not_directory` | a path component is not a directory |
+| E0305 | `io.busy` | another process holds the resource, so it cannot be used this way right now *(new in v0.6.4)* |
 
 E0302 doubles as the fallback for an I/O failure with no more precise code, so the *kind* is
 always "the system would not do this for me" — and the message carries the truth. `EMFILE` reads
 as "too many open files".
+
+E0305 keeps "something else holds it" apart from "you may not" (ADR-0962). Running a program that
+is still open for writing answers it, with status 126:
+
+```text
+local://~/work > ./build.sh; echo $status
+ono: error: Ono-Sendai-E0305 io.busy running /home/operator/work/./build.sh: Text file busy (os error 26)
+126
+```
+
+It is also what an update of `trusted_hosts` or `authorized_clients` gets when another process
+holds the store's lock for more than three seconds (since v0.6.6, ADR-1041), and what
+`set terminal sane` answers where the terminal belongs to another process group (since v0.7).
 
 A mutation that finds nothing to act on answers E0301 inside its result row, beside the rows that
 did act. `remove container nonesuch` produces one `failed` row whose error reads:
@@ -204,6 +246,15 @@ E1201–E1204 are the agent's side of the same idea, since v0.4.1. E1202 carries
 fingerprint, so the fix — `add client-key sha256:… --label <name>` on the agent's host — can be
 read straight off the refusal. See [Remote Links](Remote-Links).
 
+Since v0.6.6 a refusal says what its census row lets cross the wire (ADR-1056): E1202 carries
+`peer_fingerprint` and `store_present`, E1501 `ceiling` and `limit`, E1502 `timeout_ms`, and each
+its `denied_because`. E1501 and E1502 are
+`retryable: true` at the client, and a refused peer is no longer told where the agent keeps its
+store. Since
+v0.7.1 an observing client asking for `read file`, `tail file` or `get env` over a link meets
+E1203 with `denied_because=read_not_granted`, until the agent's operator grants `file.read` or
+`env.read` by name (ADR-1416).
+
 ### Safety — `safety.*`, E0701–E0702
 
 | Code | Name | Meaning |
@@ -213,14 +264,16 @@ read straight off the refusal. See [Remote Links](Remote-Links).
 
 ```text
 local://~ > get process | stop process
-ono: Ono-Sendai-E0701 safety.confirmation_required `stop process` would act on 264 objects, which is more than the bulk threshold of 100
-  nothing was changed. Write `--confirm` to act on all 264 (spec §17.4), or narrow the selection
+ono: error: Ono-Sendai-E0701 safety.confirmation_required `stop process` would act on 264 objects, which is more than the bulk threshold of 100
+  help: nothing was changed. Write `--confirm` to act on all 264 (spec §17.4), or narrow the selection
 ```
 
 The threshold is the setting `safety.confirm.bulk_threshold` (default 100). E0701 is also the
 answer of a destructive command in a script (`stop socket` without `--confirm`), of
 `install plugin` without `--confirm`, and of `protect`, `resume plan` or a gated `apply` outside a
-terminal. E0702 is what a config file gets when it tries to run something, and what `load plugin`
+terminal. Since v0.6.5 a contributed command declared `risk: destructive` needs `--confirm` on
+every run, in a script and at a terminal alike, and is refused with E0701 before its package is
+loaded (ADR-1001). E0702 is what a config file gets when it tries to run something, and what `load plugin`
 gets for a package that `set plugin --enabled false` has disabled.
 
 ### Streams — `stream.*`, E0801–E0803
@@ -230,6 +283,11 @@ gets for a package that `set plugin --enabled false` has disabled.
 | E0801 | `stream.unbounded_operation` | a bounded operation met an unbounded stream |
 | E0802 | `stream.cancelled` | the stream was cancelled; values already delivered stay valid |
 | E0803 | `stream.backpressure_timeout` | a consumer did not accept values in time |
+
+Ctrl-C at a live view ends it without an error line since v0.7; the status stays 130, and a
+`stream.cancelled` that is not your own Ctrl-C is reported as before. Since v0.6.5 a contributed
+command whose package answers `cancelled` without having been cancelled ends with
+`stream.cancelled` and status 1, after the values it sent (ADR-0992).
 
 ### Adapters — `adapter.*`, E0901–E0911
 
@@ -255,8 +313,8 @@ The one you will meet is E0911, and its help line is the fix:
 
 ```text
 local://~ > ls /nonexistent | count
-ono: Ono-Sendai-E0911 adapter.required_for_structured_pipeline `count` is defined over objects, and no adapter can give `ls /nonexistent` structured output
-  `raw ls /nonexistent` runs the program as typed; `ls /nonexistent | from <format>` decodes its output yourself; `get command ls` lists what adapts it
+ono: error: Ono-Sendai-E0911 adapter.required_for_structured_pipeline `count` is defined over objects, and no adapter can give `ls /nonexistent` structured output
+  help: `raw ls /nonexistent` runs the program as typed; `ls /nonexistent | from <format>` decodes its output yourself; `get command ls` lists what adapts it
 ```
 
 ### Spatial — `spatial.*`, E1001–E1014, E1401
@@ -286,22 +344,25 @@ The three you will actually meet:
 
 ```text
 local://~ > follow compute
-ono: Ono-Sendai-E1004 spatial.no_relation `compute` is a canonical child, not a relationship edge
-  `enter COMPUTE` moves into it; `follow` traverses relationships only (spec v0.4 §6.4, §11.1)
+ono: error: Ono-Sendai-E1004 spatial.no_relation `compute` is a canonical child, not a relationship edge
+  help: `enter COMPUTE` moves into it; `follow` traverses relationships only (spec v0.4 §6.4, §11.1)
 
 local://~ > enter process/4000000
-ono: Ono-Sendai-E1001 spatial.not_found no place is called `process/4000000`
-  `find place <text>` searches the spatial index (spec v0.4 §6.8)
+ono: error: Ono-Sendai-E1001 spatial.not_found no place is called `process/4000000`
+  help: `find place <text>` searches the spatial index (spec v0.4 §6.8)
 
 local/process/sleep://~ > follow children
-ono: Ono-Sendai-E1007 spatial.destination_gone destination no longer exists: `sleep` ended 0s ago
-  a tombstone keeps the place and its trail record; it does not accept actions that need the
-  object to be there (spec v0.4 §10.3, §40)
+ono: error: Ono-Sendai-E1007 spatial.destination_gone destination no longer exists: `sleep` ended 0s ago
+  help: a tombstone keeps the place and its trail record; it does not accept actions that need the object to be there (spec v0.4 §10.3, §40)
 ```
 
 **E1002 never opens a picker in a script.** Ambiguity is deterministic and fails, with the
 candidates listed in the error's metadata. That is what makes a spatial pipeline in a cron job
 behave the way it did at your terminal.
+
+E1001 is also the answer of `why <target>` for a target that does not resolve (since v0.6.6,
+ADR-1066): `why service nginx` on a host without nginx is refused, and at a past coordinate a
+target the history does not hold is `temporal.not_recorded` (E1302).
 
 ### Resources — `resource.*`, E1101–E1103
 
@@ -319,25 +380,36 @@ nothing and keeps working:
 
 ```text
 local://~ > set config limits.materialize_items = 10; get process | sort pid | count
-ono: Ono-Sendai-E1101 resource.item_limit sort reached its 10 values budget after 11 values
+ono: error: Ono-Sendai-E1101 resource.item_limit sort reached its 10 values budget after 11 values
   stage: sort
   ceiling: values
   limit: 10
   consumed: 11
   setting: limits.materialize_items
-  narrow the input, or raise `limits.materialize_items` deliberately
+  help: narrow the input, or raise `limits.materialize_items` deliberately
 local://~ > set config limits.materialize_items = 0; get process | sort pid | count
-ono: Ono-Sendai-E1103 resource.materialization_limit `sort` must hold its whole input, and its budget admits nothing: `limits.materialize_items` is 0 values
+ono: error: Ono-Sendai-E1103 resource.materialization_limit `sort` must hold its whole input, and its budget admits nothing: `limits.materialize_items` is 0 values
   stage: sort
   ceiling: values
   limit: 0
   setting: limits.materialize_items
-  a budget of zero means no values permitted, not unlimited (v0.4.1 §22.2); raise `limits.materialize_items` deliberately, or leave `sort` out
+  help: a budget of zero means no values permitted, not unlimited (v0.4.1 §22.2); raise `limits.materialize_items` deliberately, or leave `sort` out
 ```
 
-The generated reference's help for E1103 in 0.6.3 also names a stage that "requires finite
-input"; that case is E0801 (`stream.unbounded_operation`), and the shell raises E1103 only for a
-budget of zero.
+An unbounded upstream is a different refusal, E0801 (`stream.unbounded_operation`); the shell
+raises E1103 only for a budget of zero, and the generated reference now says so too.
+
+The same two codes bound more than `sort`:
+
+- `changes` refuses a window of more than 50,000 events with E1101 and status 1 (since v0.6.6,
+  ADR-1067); its metadata names the stage, the limit and the window, and its help says to narrow
+  `--since`/`--until` or name a target.
+- `read file` reads at most 128 MiB into its one value, and refuses a larger file with E1102
+  before it is opened; over a link the bound is one frame, 1 MiB (since v0.7.1, ADR-1425). A
+  character or block device or a socket is `provider.unsupported` (E0402). `tail file` and
+  `get file` reach larger files.
+- A KUANG/11 instance may add 1,000 records with `audit.log` and 1,000 with `audit.event`, each
+  at most 16 KiB; the next is E1101 or E1102 (since v0.7.1).
 
 ### Temporal — `temporal.*`, E1301–E1314 *(new in v0.5)*
 
@@ -363,9 +435,18 @@ the codes take E1301–E1314 (ADR-0610). Details: [Time and History](Time-and-Hi
 
 ```text
 local://~ > at -10m
-ono: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-10-05T06:38:24.39620563Z for host:PC12-Ubuntu
-  ono.session did not answer; ono.recorder did not answer (disabled)
+ono: error: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-12-06 13:31:35 +01:00 for host:example
+  help: ono.session did not answer; ono.recorder did not answer (disabled)
 ```
+
+The instant reads as the wall clock in the session's zone since v0.7. An event lookup —
+`at event`, `inspect event`, `why event` — says what happened since v0.6.6 (ADR-1065): E1306
+with the candidates when the reference fits several events, E1303 for an event this session
+showed and the ledger has since dropped, E1307 when recording was asked for and could not
+start, and the store's own refusal otherwise; v0.6.5 answered E1301 for all of them. Damage a
+read meets in the ledger is E1308 (since v0.6.6, ADR-1068): the whole-file check runs in the
+background of a recording shell, and a store that fails it is refused from then on until
+`remove temporal-history` recovers it.
 
 ### KUANG/11 acquisition — `plugin.*`, E1601–E1607
 
@@ -381,8 +462,8 @@ ono: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-10-05T06:38:24
 
 ```text
 local://~ > load plugin dev.example.old
-ono: Ono-Sendai-E1601 plugin.not_found no installed package answers to `dev.example.old`
-  `get plugin` lists the installed set by id and name; `find plugin <word>` searches the catalogs (K11P §10)
+ono: error: Ono-Sendai-E1601 plugin.not_found no installed package answers to `dev.example.old`
+  help: `get plugin` lists the installed set by id and name; `find plugin <word>` searches the catalogs (K11P §10)
 ```
 
 ### Change, recovery, transaction — E1701–E1729, E1801–E1820, E1901–E1902 *(new in v0.6)*
@@ -403,9 +484,36 @@ generated reference. The shape to remember:
 
 ```text
 local://~ > plan sh -c "rm -rf /nowhere"
-ono: Ono-Sendai-E1714 change.opaque_action_forbidden `sh -c rm -rf /nowhere` cannot be planned, because Ono cannot reason about what it touches
-  v0.6 §6.2: an arbitrary command has no declared target scope or side effects. §6.3's `opaque action` entry exists where an operator accepts that; it classifies impact and reversibility as unknown and earns no protection from a snapshot taken for something else
+ono: error: Ono-Sendai-E1714 change.opaque_action_forbidden `sh -c rm -rf /nowhere` cannot be planned, because Ono cannot reason about what it touches
+  help: v0.6 §6.2: an arbitrary command has no declared target scope or side effects. §6.3's `opaque action` entry exists where an operator accepts that; it classifies impact and reversibility as unknown and earns no protection from a snapshot taken for something else
 ```
+
+### Result references — `result.*`, E2001–E2002 *(new in v0.7)*
+
+| Code | Name | Meaning |
+|---|---|---|
+| E2001 | `result.expired` | the result `@-N` names was retained once and has left the bounded result history |
+| E2002 | `result.not_retained` | no retained result answers to the reference: none that far back, or the result was withheld because it held a secret |
+
+A reference that no longer answers fails explicitly: never `null`, never another result's values,
+never a re-run of the command. The metadata names the limit that evicted it —
+`limits.history_results`, `limits.history_bytes_total` or `limits.history_result_age_ms`:
+
+```text
+local://~ > set config limits.history_results = 1; get process 1; get process 1; @-2
+...
+ono: error: Ono-Sendai-E2001 result.expired `@-2` names result 1 (1 Process value), which has expired: evicted to keep `limits.history_results`
+  help: nothing was run again to answer it (v0.7 §17.3); run the command again for its current answer, or raise the limit deliberately
+
+$ ono -c '@-1'
+ono: error: Ono-Sendai-E2002 result.not_retained `@-1` names no result: this session has retained none yet
+  help: `@-1` is the newest result that had values (v0.2 §20.2, ADR-1192)
+```
+
+v0.6 failed `resolve.target_not_found` at the head of
+a pipeline and answered `null` inside a stage, so `where @-9 == null` passed; an `@N` past the end
+of the current result is still `resolve.target_not_found`. See
+[Output and Rendering](Output-and-Rendering#results-you-can-reuse).
 
 ### KUANG/11 runtime — `Ono-Sendai-K11NNN`
 
@@ -426,12 +534,13 @@ The extension runtime has its own prefix, grouped by hundreds:
 | K11901 | `contribution.refused` | a contribution declined to act under a safety rule of its own |
 
 The one you are most likely to meet since v0.6.2 is K11105, after placing a component package by
-hand or after an upgrade that changes the WebAssembly engine. It names the command that fixes it:
+hand or after an upgrade that changes the WebAssembly engine — v0.6.4, v0.6.6 and v0.7.1 each
+moved wasmtime, so each asked for it once. It names the command that fixes it:
 
 ```text
 local://~ > load plugin dev.example.echo
-ono: Ono-Sendai-K11105 load.component_not_compiled the component of `dev.example.echo` (/home/william/.cache/wiki-work/a1/cfg/ono/plugins/dev.example.echo/runtime/echo.wasm) has not been compiled for this shell (no artifact in `/home/william/.cache/wiki-work/a1/cache/ono/kuang/compiled` or `/usr/lib/ono-sendai/kuang-compiled`); run `kuang-compile /home/william/.cache/wiki-work/a1/cfg/ono/plugins/dev.example.echo/runtime/echo.wasm`
-  `kuang-compile` compiles a component once, for this engine release and this architecture (ADR-0914, ADR-0916); `install plugin` runs it, and an engine upgrade or a changed component needs it again
+ono: error: Ono-Sendai-K11105 load.component_not_compiled the component of `dev.example.echo` (/home/operator/.config/ono/plugins/dev.example.echo/runtime/echo.wasm) has not been compiled for this shell (no artifact in `/home/operator/.cache/ono/kuang/compiled` or `/usr/lib/ono-sendai/kuang-compiled`); run `kuang-compile /home/operator/.config/ono/plugins/dev.example.echo/runtime/echo.wasm`
+  help: `kuang-compile` compiles a component once, for this engine release and this architecture (ADR-0914, ADR-0916); `install plugin` runs it, and an engine upgrade or a changed component needs it again
 ```
 
 ## Exit codes
@@ -440,10 +549,11 @@ ono: Ono-Sendai-K11105 load.component_not_compiled the component of `dev.example
 |---|---|
 | 0 | success |
 | 1 | the command ran and failed |
-| 2 | the command line could not be understood — usage or parse error |
-| 126 | found but not executable — including a command of a tier the core build leaves out |
+| 2 | the command line could not be understood — usage or parse error, an unknown `--color` word included; also `ono deck` with `deck.fallback = exit` where the Deck cannot start |
+| 126 | found but not executable — including a command of a tier the core build leaves out, and a program still open for writing (`io.busy`) |
 | 127 | could not be resolved at all |
 | 128+N | terminated by signal N |
+| 74 | the interactive shell could not open or write its command history, with `history.strict_durability = true` *(new in v0.7)* |
 | 130 | interrupted by Ctrl-C |
 | 141 | the reader went away: a line whose redirected output nobody reads any more ends with it, and the shell carries on; the shell itself exits 141 when its own standard output is gone |
 
@@ -451,11 +561,11 @@ ono: Ono-Sendai-K11105 load.component_not_compiled the component of `dev.example
 local://~ > false ; echo $status
 1
 local://~ > /etc/hostname ; echo $status
-ono: Ono-Sendai-E0302 io.permission_denied /etc/hostname: not executable
+ono: error: Ono-Sendai-E0302 io.permission_denied /etc/hostname: not executable
 126
 local://~ > nonesuch ; echo $status
-ono: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
-  no keyword, native command or executable on PATH answers to this name
+ono: error: Ono-Sendai-E0101 resolve.command_not_found command not found: nonesuch
+  help: no keyword, native command or executable on PATH answers to this name
 127
 ```
 
@@ -519,21 +629,22 @@ local://~ > try { look } catch e { $e.name }     # `spatial.unsupported` if the 
 not be produced lands on the error channel *with its identity* while the stream keeps going:
 
 ```text
-ono: Ono-Sendai-E0301 io.not_found /proc/3325274/stat: No such file or directory
-  the process was listed and then read; it exited in between
+ono: error: Ono-Sendai-E0301 io.not_found /proc/3325274/stat: No such file or directory (os error 2)
+  target: process 3325274
+  help: the process was listed and then read; it exited in between
 ```
 
 That is not a failure of the pipeline. That is a process exiting, which processes do.
 
-One consequence to expect: an error inside a `where` predicate is reported **once per value**,
-so a broken predicate on a busy machine produces a wall of identical lines. Read the first one:
+An error inside a `where` predicate is raised once per value. Since v0.7 the report folds the
+ones that say the same thing into one, so a broken predicate on a busy machine gives one error
+and a count:
 
 ```text
 local://~ > get process | where name.nope == 1 | take 1
-ono: Ono-Sendai-E0201 type.mismatch cannot read field `nope` on a value of type string
-ono: Ono-Sendai-E0201 type.mismatch cannot read field `nope` on a value of type string
-ono: Ono-Sendai-E0201 type.mismatch cannot read field `nope` on a value of type string
-…
+ono: error: Ono-Sendai-E0201 type.mismatch cannot read field `nope` on a value of type string
+  the same error for 293 more values
+  target: ono.process/1 {pid: 1, started: 2026-12-05 15:18:54 +01:00}
 ```
 
 A predicate that could not be *decided* on a value — a field that is `null` there — is a

@@ -4,10 +4,11 @@ Ono's config file is an Ono script. Not TOML, not YAML — the same language you
 prompt, which means `explain` works inside it and there is exactly one syntax to learn.
 
 Settings are typed, layered, and every value can tell you which file and line set it. As of
-Ono 0.6.3 the catalogue holds **70 keys** (`get config | count`): six for the shell and its
-rendering, nineteen for the spatial interface (v0.4), fifteen resource limits (v0.4.1), twelve for
-time and the recorder (v0.5), and eighteen for planned change and recovery (v0.6). A few are
-recorded and not yet read; each table says which.
+Ono 0.8.0 the catalogue holds **84 keys** (`get config | count`): six for the shell, eight for
+presentation and completion (v0.7), two for the result history (v0.7), two for the Deck (v0.8),
+nineteen for the spatial interface (v0.4), sixteen resource limits (v0.4.1, one more in v0.7),
+twelve for time and the recorder (v0.5), eighteen for planned change and recovery (v0.6), and one
+for provider pushdown (v0.6.4). One is recorded and not yet read; its table says so.
 
 ## Where it lives
 
@@ -19,6 +20,18 @@ Layers, later overriding earlier:
 3. $XDG_CONFIG_HOME/ono/config.ono          provenance: user   (default ~/.config/ono)
 4. ONO_* environment variables              provenance: environment
 5. command-line options to `ono`            provenance: invocation
+   and `set config` at the prompt
+```
+
+The command-line options that set a value are the presentation flags of v0.7, each the
+invocation layer's spelling of a setting: `--plain` (`render.tty = plain`), `--rich`
+(`render.tty = rich`), `--no-color` (`render.color = never`) and `--color=auto|always|never`
+(`render.color`). A flag therefore outranks the file and the environment:
+
+```text
+$ ONO_RENDER_TTY=plain ono --rich -c 'get config render.tty | select key value layer'
+KEY         VALUE  LAYER
+render.tty  rich   invocation
 ```
 
 | Variable / flag | Effect |
@@ -35,7 +48,8 @@ Layers, later overriding earlier:
 | `XDG_STATE_HOME` | where history, pins and the KUANG/11 audit trail go |
 | `XDG_DATA_HOME` | where the temporal ledger, the plan store and the recovery store go (default `~/.local/share`) |
 | `XDG_CACHE_HOME` | where compiled KUANG/11 components and fetched packages go (default `~/.cache`) |
-| `NO_COLOR` | plain output, whatever its value |
+| `NO_COLOR` | no colour, layout kept, when set and not empty: the environment layer's `render.color = never` (since v0.7) |
+| `ONO_PRESENTATION_TRACE=<file>` | append each presentation decision to this file as JSON lines; read from the process environment only, and not a setting (v0.7) |
 
 The session's own environment decides, too: after `set env XDG_CACHE_HOME = …`, `load plugin`
 and `install plugin` use the component store it names (ADR-0917).
@@ -66,14 +80,17 @@ local://~ > helper
 hi
 local://~ > get config render.table.max_rows | select value layer line
 VALUE  LAYER  LINE
-50     user   3
+50     user      3
 ```
 
 A key that is not in the catalogue is refused with the nearest real key as a hint, so write
 `get config` first and pick from the list. `set config prompt.identity = false` — a plausible
-guess from the specification — prints
-`Ono-Sendai-E0202 type.unknown_field there is no setting `prompt.identity`` at every startup and
-changes nothing.
+guess from the specification — prints this at every startup and changes nothing:
+
+```text
+ono: error: Ono-Sendai-E0202 type.unknown_field there is no setting `prompt.identity`
+  help: `get config` lists every setting
+```
 
 ## Config mode: it sets, it does not run
 
@@ -82,8 +99,8 @@ run an external command, reach the network, do provider I/O beyond reading the c
 load a plugin.
 
 ```text
-ono: Ono-Sendai-E0702 safety.policy_denied a configuration file may not run this command
-  configuration is declarative: it sets values with `set`, removes them with `remove`, and defines functions and aliases. It runs nothing else — not an external command, and not one of the shell's own (ADR-0010).
+ono: error: Ono-Sendai-E0702 safety.policy_denied a configuration file may not run this command
+  help: configuration is declarative: it sets values with `set`, removes them with `remove`, and defines functions and aliases. It runs nothing else — not an external command, and not one of the shell's own (ADR-0010).
 ```
 
 This is why startup is quiet and fast: nothing is eager, no plugin loads, no network is
@@ -93,7 +110,7 @@ touched, and the shell reaches a prompt in single-digit milliseconds on ordinary
 
 ```text
 $ ono
-ono: Ono-Sendai-E0001 expected the end of the statement, found `"fine"` (line 2, column 14)
+ono: error: Ono-Sendai-E0001 parse.syntax expected the end of the statement, found `"fine"` (line 2, column 14)
   let ok = "a" "fine"
                ^^^^^^
 ```
@@ -103,6 +120,15 @@ prompt. A shell that refuses to start because one line of its config is wrong ha
 the only tool that could fix it.
 
 `--no-config` gets you a guaranteed-clean session if you ever manage something more creative.
+
+The one exception is a **listening agent** (since v0.6.6, ADR-1042). `ono --agent --listen`
+evaluates `/etc/ono/config.ono`, then the user's `config.ono` (or the file `--config` /
+`ONO_CONFIG` names), then the `ONO_*` environment, as the shell does, and enforces the
+`limits.remote_*` they set. Any problem in any layer — an unknown key, a file that cannot be read
+or does not parse, a value out of range or of the wrong type — is printed and the agent exits
+before it opens a socket, where v0.6.5 warned and listened. A broken `/etc/ono/config.ono` therefore stops every user's
+listener. `--no-config` before `--agent` reads no file and still applies `ONO_LIMITS_REMOTE_*`.
+The shell, and `--agent` over stdio, keep reporting and continuing.
 
 ## The settings, and where each one came from
 
@@ -133,15 +159,15 @@ Settings are typed. `set config` alone is quiet, like `set env`; pipe it to see 
 
 ```text
 local://~ > set config render.table.max_rows = 2 | to json
-[{"target":{"key":"render.table.max_rows"},"operation":"ono.config.set","status":"success","changed":true,"message":"render.table.max_rows set at the invocation layer","error":null,"duration":"3000ns"}]
+[{"target":{"key":"render.table.max_rows"},"operation":"ono.config.set","status":"success","changed":true,"message":"render.table.max_rows set at the invocation layer","error":null,"duration":"11100ns"}]
 
 local://~ > set config render.table.max_rows = "many"
-ono: Ono-Sendai-E0201 type.mismatch `render.table.max_rows` is an int, and a string is not one
-  `render.table.max_rows` is declared as int; the setting keeps its current value
+ono: error: Ono-Sendai-E0201 type.mismatch `render.table.max_rows` is an int, and a string is not one
+  help: `render.table.max_rows` is declared as int; the setting keeps its current value
 
 local://~ > set config no.such.key = 1
-ono: Ono-Sendai-E0202 type.unknown_field there is no setting `no.such.key`
-  `get config` lists every setting
+ono: error: Ono-Sendai-E0202 type.unknown_field there is no setting `no.such.key`
+  help: `get config` lists every setting
 ```
 
 A rejected assignment changes nothing — the earlier layer's value stays in force. A bad line in
@@ -155,19 +181,51 @@ VALUE  LAYER
 3      environment
 ```
 
-### Shell and rendering
+### The shell
 
 | Key | Type | Default | Read by |
 |---|---|---|---|
-| `render.table.max_rows` | int | 1000 | every rendered table; `0` shows every row, otherwise a visible `... N more` line |
-| `theme.name` | string | `ono` | the semantic tokens of spec §44 — `ono` and `neon` ship with the build, or the name of a `themes/<name>.toml` beside your config |
+| `prompt.path` | string | `smart` | how the prompt spells the working directory: `smart` shortens the leading components of a long path, `full` shows it whole, `name` its last component (read since v0.7, ADR-1200) |
 | `prompt.vcs` | bool | true | the prompt's `git:<branch>` segment, read from the checkout's own files |
+| `theme.name` | string | `ono` | the semantic tokens of spec §44 — `ono` and `neon` ship with the build, or the name of a `themes/<name>.toml` beside your config |
+| `render.table.max_rows` | int | 1000 | how many values a table or list shows **at a terminal**, followed by a `showing N of M values` note; `0` shows every row. A pipe, a file and `ono -c` writing to either get every value (since v0.7, ADR-1159) |
 | `safety.confirm.bulk_threshold` | int | 100 | mutations: more targets than this and the command refuses with E0701 until you write `--confirm` |
-| `prompt.path` | string | `smart` | recorded; no prompt style reads it yet |
 | `safety.confirm.remote_destructive` | bool | true | recorded; confirmation is not interactive yet |
 
-Those last two are accepted so that a config file written from the specification is not
-refused; their `description` says so in as many words.
+`safety.confirm.remote_destructive` is accepted so that a config file written from the
+specification is not refused; its `description` says so in as many words.
+
+### Presentation and completion *(v0.7)*
+
+Eight keys, all read. The behaviour behind them, and the four flags that spell `render.tty` and
+`render.color`, are on [Output and Rendering](Output-and-Rendering#the-controls-new-in-v07).
+
+| Key | Type | Default | What it decides |
+|---|---|---|---|
+| `render.tty` | `auto` \| `rich` \| `plain` | `auto` | rich where the terminal can be driven, plain where it cannot; `plain` keeps the line editor and repaints nothing in place. A dumb terminal wins over `rich` |
+| `render.color` | `auto` \| `always` \| `never` | `auto` | colour where a person reads a capable terminal; `always` colours a pipe too, never a dumb terminal |
+| `render.unicode` | `auto` \| `on` \| `off` | `auto` | box glyphs and symbols when the locale is UTF-8 and the terminal is not dumb; `off` gives ASCII spellings |
+| `render.density` | `normal` \| `compact` | `normal` | `compact` shows a rich table's compact field set — four fields at most — at any width |
+| `render.progress` | `auto` \| `on` \| `off` | `auto` | `apply`'s progress line on standard error: redrawn in place at a rich terminal (`auto`), also as plain lines elsewhere (`on`), or never (`off`) |
+| `render.reduced_motion` | bool | false | progress written once per step, never redrawn with a running clock |
+| `render.result_footer` | bool | true | the dim `2 Process values  result 17 (@-1)` line after a retained result, at an interactive terminal only |
+| `completion.guidance` | bool | true | whether the second Tab opens the guidance region, or v0.6's plain listing; the candidates are the same ([Help and Discovery](Help-and-Discovery#completion)) |
+
+### Result history *(v0.7)*
+
+| Key | Type | Default | What it decides |
+|---|---|---|---|
+| `history.exclude_sensitive_results` | bool | false | whether a result holding a secret the history policy names is left out of retention entirely (then `@-N` fails `result.not_retained`); by default it is kept with the secret `<redacted>` |
+| `history.strict_durability` | bool | false | whether a command history that cannot be opened or written ends the interactive shell with status 74; by default it warns and the shell goes on |
+
+### The Deck *(v0.8)*
+
+| Key | Type | Default | What it decides |
+|---|---|---|---|
+| `deck.fallback` | `shell` \| `exit` | `shell` | what `ono deck` does where the Deck cannot start — output redirected, a dumb `TERM`, `render.tty = plain`, a terminal smaller than 60×16, a Deck already running: `shell` continues as the normal shell after one line saying why, `exit` ends with status 2 |
+| `deck.auxiliary` | `context` \| `history` \| `help` \| `jobs` \| `provenance` \| `none` | `context` | the side view the Deck opens with; F2 or Alt-V switches it while the Deck runs |
+
+See [The Deck](The-Deck).
 
 `history.result_cache`, spec §30's name for the result-history ceiling, is a **retired name** for
 `limits.history_bytes_total` since v0.6.3 (ADR-0933). Setting it sets the real key, range-checked
@@ -218,8 +276,8 @@ than snapshotted at startup, so it takes effect on the very next statement:
 
 ```text
 local://~ > set config spatial.enabled = false; look
-ono: Ono-Sendai-E1009 spatial.unsupported `look` is a spatial command and `spatial.enabled` is false
-  set `spatial.enabled = true` to navigate again (spec v0.4 §47)
+ono: error: Ono-Sendai-E1009 spatial.unsupported `look` is a spatial command and `spatial.enabled` is false
+  help: set `spatial.enabled = true` to navigate again (spec v0.4 §47)
 ```
 
 That is deliberate, and it is worth understanding why. `look` shadows util-linux `look(1)`. If
@@ -230,7 +288,7 @@ indistinguishable from a misconfigured shell.
 
 ### Resource limits *(v0.4.1)*
 
-Fifteen keys bound what one operation, one result history and one listening agent may hold. A
+Sixteen keys bound what one operation, one result history and one listening agent may hold. A
 limit reached is a refusal with `resource.item_limit` or `resource.byte_limit`, never a silent
 truncation of what flows through the pipe; a materialization budget of zero is refused with
 `resource.materialization_limit` (E1103) before the stage reads anything. `inspect limits` shows
@@ -254,6 +312,7 @@ limits.history_results        16          0    4096
 | `limits.history_items_per_result` | int | 10000 | values of one result retained for reuse; the emitted output is never cut to fit |
 | `limits.history_bytes_per_result` | bytesize | 16 MiB | bytes of one result retained |
 | `limits.history_bytes_total` | bytesize | 64 MiB | the whole result history, evicted oldest first |
+| `limits.history_result_age_ms` | int | 86400000 | how old a retained result may grow, in milliseconds, before `@-N` fails `result.expired` (one day; `0` keeps nothing reusable; new in v0.7) |
 | `limits.completion_soft_ms` | int | 50 | when completion stops waiting for a provider and answers with what it has |
 | `limits.completion_hard_ms` | int | 150 | when completion stops asking further providers |
 | `limits.orientation_objects` | int | 128 | objects one orientation reads from a target before it counts the rest |
@@ -263,8 +322,9 @@ limits.history_results        16          0    4096
 | `limits.remote_connections_per_client` | int | 4 | connections one client fingerprint may hold |
 | `limits.remote_handshake_timeout_ms` | int | 10000 | how long TLS and negotiation may take |
 
-The four `limits.remote_*` keys are read by a listening agent from the environment layer only,
-and their descriptions in `get config` are out of date (#190).
+The four `limits.remote_*` keys are enforced by a listening agent, which since v0.6.6 reads them
+from `config.ono` and the environment like every setting (#190, ADR-1042; see
+[above](#a-bad-config-never-stops-the-shell-from-starting)).
 
 ### Time and the recorder *(v0.5)*
 
@@ -337,11 +397,29 @@ change.default_strategy      sequential  sequential  null       profile cautious
 A change setting Ono cannot read keeps its default and is reported at start-up and by
 `get config --problems`, while every other key keeps the value you gave it (ADR-0826).
 
+### Provider pushdown *(v0.6.4)*
+
+| Key | Type | Default | What it decides |
+|---|---|---|---|
+| `providers.pushdown` | bool | true | whether a `where` directly after a provider-backed command hands the provider the comparisons it declared it can evaluate natively (ADR-0980) |
+
+The pipeline still decides the whole predicate, and the answer is the same set of records with
+one stated exception: `get journal | where priority <= 3` asks `journalctl --priority`, so an
+entry without a canonical `PRIORITY` is left out. `explain` names what is handed over, and
+`providers.pushdown = false` makes every provider produce all of its records again.
+
 ## What you can control right now
 
 | Want | How |
 |---|---|
-| shorter tables | `set config render.table.max_rows = 50`, or `ONO_RENDER_TABLE_MAX_ROWS=50` |
+| shorter previews at the terminal | `set config render.table.max_rows = 50`, or `ONO_RENDER_TABLE_MAX_ROWS=50` |
+| plain output, no colour and nothing repainted | `ono --plain`, or `set config render.tty = plain` |
+| tables that keep fewer columns | `set config render.density = compact` |
+| no result footer | `set config render.result_footer = false` |
+| v0.6's plain completion listing | `set config completion.guidance = false` |
+| reusable results for longer | raise `limits.history_result_age_ms` |
+| no secrets in the result history at all | `set config history.exclude_sensitive_results = true` |
+| `ono deck` that ends where it cannot start | `set config deck.fallback = exit` |
 | a different palette | `set config theme.name = neon`, or drop a `themes/mine.toml` beside your config and name it |
 | no git branch in the prompt | `set config prompt.vcs = false` |
 | a quiet start, with no horizon | `set config spatial.startup_horizon = false` |
@@ -357,7 +435,7 @@ A change setting Ono cannot read keeps its default and is reported at start-up a
 | plans that refuse to run unprotected | `set config change.default_protection = require`, or `change.profile = cautious` |
 | recovery points kept longer | `set config recovery.retention = 72h` |
 | a sort over more than 100 000 values | `set config limits.materialize_items = 1000000` |
-| no colour | `NO_COLOR=1` in your environment |
+| no colour | `NO_COLOR=1` in your environment, or `ono --no-color` |
 | a different config file | `ONO_CONFIG=/path/to/file.ono` |
 | no config at all | `ono --no-config` |
 | where plugins are found | `ONO_PLUGIN_PATH=/path/to/plugins` |

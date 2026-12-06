@@ -2,13 +2,13 @@
 
 Ono's help is generated from the same registries the shell dispatches from, so it cannot drift
 from what the shell actually does. If `help` describes it, that description is the contract —
-and every one of the 222 commands it describes runs (as of Ono 0.6.3).
+and every one of the 229 commands it describes runs (as of Ono 0.8.0).
 
 ## `help`
 
 ```text
 local://~ > help
-help  —  222 commands, 80 verbs and 72 targets — the shell's whole public surface
+help  —  229 commands, 80 verbs and 76 targets — the shell's whole public surface
 
   get                      Obtain current objects or state.
   find                     Discover by search criteria or location.
@@ -59,7 +59,7 @@ OPTIONS
   --group       ref<ono.group/1>
                   Restrict to processes whose effective group is this one.
   --tree        bool
-                  Emit the parent/child structure rather than a flat stream.
+                  Emit the parent/child structure rather than a flat stream: the roots only, each nesting its descendants as `ono.process/1` records under the extension key `children` (ADR-0091 §3). At a terminal the forest is drawn with ASCII guides; a pipe, a file or a script gets the table of the roots, and `to json` carries `children` (ADR-0948).
   --sample      duration
                   Measure `cpu` over this interval instead of over each process's lifetime: the provider reads the CPU counters, waits, and answers the rate over exactly that window (ADR-0232). The invocation takes at least this long.
   --at          string
@@ -89,7 +89,7 @@ EXAMPLES
   get process --sample 500ms | where cpu > 20
 
 RELATED
-  enter process  get assistant  get audit  get capability  get client-key  get command  get config  get connection
+  enter process  get address  get assistant  get audit  get capability  get cgroup  get client-key  get command
 ```
 
 The **SAFETY** block is the one people skip and shouldn't: privilege, the provider capability
@@ -100,8 +100,8 @@ declared the command: `core`, or the id of the KUANG/11 package that contributed
 
 `phase` is the letter of the build phase the command belongs to (A–J for the base shell, S, T and
 P for the spatial, temporal and change tranches); `stability` is `stable` or `experimental`, and
-the experimental ones (71 of 222 — `tail`, `join`, `diff`, the container mutations, the journal,
-the `client-key` and `host-key` families, …) may still change shape. What `help`
+the experimental ones (72 of 229 — `tail`, `join`, `diff`, the container mutations, the journal,
+the `client-key`, `host-key` and `peer-key` families, …) may still change shape. What `help`
 describes, the build runs; what is still *shallow* is on
 [What Is Not Built Yet](What-Is-Not-Built-Yet).
 
@@ -181,8 +181,8 @@ outright; a braced one is planned without running any of it:
 
 ```text
 local://~ > explain "echo $(id)"
-ono: Ono-Sendai-E0702 safety.policy_denied `explain` runs nothing, and this subject interpolates something that would run before it could be explained
-  write the subject as a block — `explain { ls $(pwd) }` — to plan it, interpolation included, without running any of it (ADR-0939)
+ono: error: Ono-Sendai-E0702 safety.policy_denied `explain` runs nothing, and this subject interpolates something that would run before it could be explained
+  help: write the subject as a block — `explain { ls $(pwd) }` — to plan it, interpolation included, without running any of it (ADR-0939)
 ```
 
 ### The plan is data
@@ -206,8 +206,10 @@ is refused with E0201.
 ### Work that reads the whole machine says so
 
 Some commands build the whole system graph before they answer — `look`, `near`, `map`, `enter`,
-`jump`, `find place` and the `trace` family, 19 commands in all. Their contract declares it
-(`acquisition: {scope, cost}`), and `explain` prints it (since v0.6.3, ADR-0947):
+`jump`, `find place` and the `trace` family, 18 commands in all. Their contract declares it
+(`acquisition: {scope, cost}`), and `explain` prints it (since v0.6.3, ADR-0947). A command that
+reads only its own corner says so the same way: `get kernel` reads `local, cheap`, `get cgroup`
+and `get namespace` `local, moderate`.
 
 ```text
 local://~ > explain look
@@ -252,7 +254,7 @@ PIPELINE
    input        bytes
    output       stream<ono.process/1>
    demand       structured (`where cpu > 1` consumes objects)
-   adaptation   adapted by org.ono.compat.procps.ps with limits: `executable` is not reported by ps; `group` is not reported by ps; `cpu_window` is not reported by ps; `cwd` is not reported by ps; `service` is not reported by ps; `container` is not reported by ps; `pid_namespace` is not reported by ps; the version of /usr/bin/ps is checked when the command runs, against >=3.3: planning runs nothing
+   adaptation   adapted by org.ono.compat.procps.ps with limits: `executable` is not reported by ps; `group` is not reported by ps; `cpu_window` is not reported by ps; `start_ticks` is not reported by ps; `cwd` is not reported by ps; `service` is not reported by ps; `container` is not reported by ps; `pid_namespace` is not reported by ps; the version of /usr/bin/ps is checked when the command runs, against >=3.3: planning runs nothing
    argv         ps -o pid=,ppid=,user=,stat=,pcpu=,rss=,vsz=,nlwp=,etimes=,args=
    candidates   org.ono.compat.procps.ps (the only candidate)
    streaming    yes
@@ -321,11 +323,42 @@ get pro<Tab>        →  get process
 get file /et<Tab>   →  get file /etc/
 ```
 
-Tab twice lists the candidates when the prefix is ambiguous:
+### The second Tab opens the guidance region *(new in v0.7)*
+
+When the prefix is ambiguous, the second Tab opens the **guidance region** under the line: what
+the registry knows about the command being written, then the candidates for the word under the
+cursor, each with its kind, its type and its description:
 
 ```text
 local://~ > get s<Tab><Tab>
-service  session  socket
+verb      Obtain current objects or state.
+mutation  no · risk read
+more      help get
+  service  target  stream<ono.service/1>  A service-manager unit as the active service provider s...
+  session  target  stream<ono.session/1>  A login or seat session.
+  socket   target  stream<ono.socket/1>  A socket with its endpoints, owning process and state.
+```
+
+The facts come from the same registry `help`, `explain` and `inspect` read. Once the command is
+known the region leads with its `usage` and `types`, and `mutation` reads `yes · risk mutate`,
+`yes · risk destructive`, `no · risk read` or `by target · …`, with `--confirm above the bulk
+threshold` for a mutating command that declares `--confirm`. Tab then steps through the
+candidates and Shift-Tab steps back; PageDown and PageUp turn pages of a large set; Enter on a
+highlighted candidate inserts it without running the line; **Esc** dismisses the region and leaves
+the line exactly as it was, and **Ctrl-C** cancels the input. A program no contract describes is
+offered by name and path, and the region says
+`external and opaque: no contract describes its arguments or its output`. Inside `enter link …` the region offers no value of this machine, because the command
+runs on the other one.
+
+The region takes at most half the terminal's height and leaves nothing in the scrollback once the
+line is run. The candidates are the ones v0.6 offered; `completion.guidance = false` gives back
+v0.6's plain listing:
+
+```text
+local://~ > get s<Tab><Tab>
+service  A service-manager unit as the active service provider sees it.
+session  A login or seat session.
+socket   A socket with its endpoints, owning process and state.
 ```
 
 Where a verb waits for its target, the targets are listed alone; file names are offered where a
@@ -348,29 +381,24 @@ with the signature or the expansion beside the name:
 local://~ > fn myproc() { get process | sort memory desc }
 local://~ > alias myll = get dir --all
 local://~ > my<Tab><Tab>
-myll                  get dir --all
-myproc                fn myproc()
-mysqld_qslower-bpfcc
+  myll                  alias     get dir --all
+  myproc                function  fn myproc()
+  mysqld_qslower-bpfcc  program
 ```
 
-**A listing that was cut short ends with `…`** (since v0.6.3, ADR-0944). Completion stops at its
-time budget (below) and at its candidate ceilings, and says so, so a short list never passes for
-the whole set:
+**A listing that was cut short says so** (since v0.6.3, ADR-0944). Completion stops at its
+time budget (below) and at its candidate ceilings, so a short list never passes for the whole
+set. On a Debian host with more than fifty `lib…` packages, `get package lib<Tab><Tab>` opens a
+region whose first page ends:
 
 ```text
-local://~ > get package lib<Tab><Tab>
+  libalgorithm-diff-xs-perl  value  Resolve one package by name.
+  libalgorithm-merge-perl    value  Resolve one package by name.
+1-11 of 50 …
 ```
 
-lists fifty packages on a Debian host with more than fifty `lib…` packages, and its last lines
-are:
-
-```text
-libayatana-indicator3-7     Resolve one package by name.
-libb-hooks-endofscope-perl  Resolve one package by name.
-…
-```
-
-The final `…` is the shell's marker: more candidates exist than were offered.
+`1-11 of 50` is the page; the final `…` is the shell's marker that more candidates exist than were
+offered.
 
 ### Without a terminal
 
@@ -381,8 +409,12 @@ have shown the `…`:
 
 ```text
 $ ono --complete 'get process | where na'
-{"line":"get process | where na","cursor":22,"start":20,"end":22,"complete":true,"candidates":[{"text":"name","kind":"field","doc":"The short process name, as the kernel records it."}]}
+{"line":"get process | where na","cursor":22,"start":20,"end":22,"complete":true,"candidates":[{"text":"name","kind":"field","doc":"The short process name, as the kernel records it.","source":"schema:ono.process/1","result_type":"string"}]}
 ```
+
+Since v0.7 a candidate may carry the optional keys `display`, `source`, `expected_type` and
+`result_type`, and the kinds `builtin`, `program`, `path`, `place` and `relation` join the
+others, with no version bump (ADR-1201).
 
 It is how an editor plugin or a test asks what Tab would offer. It starts a shell of its own, so
 a function or an alias you defined in a running session is not among its candidates.
@@ -395,14 +427,18 @@ form works the same way — `where size>5G<Tab>` completes the `5G`.
 
 ```text
 local://~ > get filesystem | where size <Tab><Tab>
-!=      Inequality.
-<       Less than. A comparison only in expression mode; a redirection in words mode.
-<=      Less than or equal.
-==      Equality. Compares values, converting compatible units first.
->       Greater than. A comparison only in expression mode; a redirection in words mode.
->=      Greater than or equal.
-in      List or range membership.
-not in  Negated membership.
+usage  where [predicate]
+types  stream<any> → stream<any>
+piped  stream<ono.filesystem/1> from the stages before
+more   help where  ·  explain <line>  ·  inspect <value>
+  !=      operator  Inequality.
+  <       operator  Less than. A comparison only in expression mode; a redirection in words mode.
+  <=      operator  Less than or equal.
+  ==      operator  Equality. Compares values, converting compatible units first.
+  >       operator  Greater than. A comparison only in expression mode; a redirection in words mode.
+  >=      operator  Greater than or equal.
+  in      operator  List or range membership.
+  not in  operator  Negated membership.
 ```
 
 - **Operators by type.** Sizes, durations, numbers, instants, ports and enums order; text gets
@@ -448,15 +484,20 @@ Ctrl-R does what your fingers expect:
 ```
 
 History is `~/.local/state/ono/history.jsonl`, one JSON object per line, carrying the command,
-the working directory, the exit status, the duration and a session id. It is written as you go
-and read only when you reach for it.
+the working directory, the exit status, the duration and a session id. Since v0.7 a line is
+format 2 (`"format":2`) and also carries the context it ran in, the number of its retained result
+(the `result N` of [Output and Rendering](Output-and-Rendering#results-you-can-reuse)), a summary
+of that result and, for a mutation, what it changed — never a value of the result. Older lines
+are read as format 1 and rewritten when the file is next trimmed. It is written as you go and
+read only when you reach for it; a line that cannot be read is skipped with one warning at
+startup.
 
 ## When a name does not resolve
 
 ```text
 local://~ > lst
-ono: Ono-Sendai-E0101 resolve.command_not_found command not found: lst
-  did you mean: ls
+ono: error: Ono-Sendai-E0101 resolve.command_not_found command not found: lst
+  help: did you mean: ls
 ```
 
 Suggestions come from an edit-distance search across native commands, functions, aliases and
@@ -468,6 +509,10 @@ Suggestions come from an edit-distance search across native commands, functions,
 2. `type <command>` — what will come out
 3. `explain <pipeline>` — what would happen
 4. run it
+
+And when the question is how the answer was *drawn* — why a column is missing, why there is no
+colour — `inspect presentation` describes the profile and, for piped values, which source chose
+the view and what a narrow terminal left out ([Output and Rendering](Output-and-Rendering#asking-how-output-is-drawn-new-in-v07)).
 
 ---
 
