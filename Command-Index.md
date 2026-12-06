@@ -1,12 +1,12 @@
 # Command Index
 
-Every command the registry declares, as of Ono 0.6.3. The tables below are generated from
+Every command the registry declares, as of Ono 0.8.0. The tables below are generated from
 `get command` on the release binary, so the summary column is the one `help` prints.
 
-222 commands are declared and **222 run** — every one answers with a real behaviour: a result, a
+229 commands are declared and **229 run** — every one answers with a real behaviour: a result, a
 structured usage error, a not-found, a plan, or a `failed` row of an `ono.action-result/1`
-stream. None is a placeholder. What remains open is *depth* — a `trace container` that knows only
-the image edge, a plugin instance that reports no memory figure — and that map lives in
+stream. None is a placeholder. What remains open is *depth* — a selector miss that still takes longer than its target on a
+busy host, a component plugin whose CPU time nothing measures — and that map lives in
 [What Is Not Built Yet](What-Is-Not-Built-Yet). The shell's own builtins are at the bottom of this
 page.
 
@@ -15,10 +15,10 @@ You can ask the shell directly:
 ```text
 local://~ > get command | count
 VALUE
-222
+229
 local://~ > get command | where stability == "experimental" | count
 VALUE
-71
+72
 local://~ > get command | where phase == "T" | select spelling summary
 SPELLING                 SUMMARY
 at                       Resolve a time selector and evaluate everything that...
@@ -40,8 +40,8 @@ what it is called.
 
 `phase` is the tranche a command belongs to: **A–J** are the v0.2 phases of the base shell,
 **S** the v0.4 spatial commands, **T** the v0.5 temporal ones and **P** the v0.6 change and
-recovery ones. `stability` is `stable` (151 commands) or `experimental` (71). `help <command>`
-prints both. The registry holds 80 verbs and 72 targets; `help verbs` and `help targets` list
+recovery ones. `stability` is `stable` (157 commands) or `experimental` (72). `help <command>`
+prints both. The registry holds 80 verbs and 76 targets; `help verbs` and `help targets` list
 them.
 
 Two words are not in the registry and are worth knowing from the first day: `raw <program>` runs
@@ -89,6 +89,8 @@ Details: [Help and Discovery](Help-and-Discovery) and [Configuration](Configurat
 | `get config` | A | stable | Return resolved configuration settings with the layer and file that set each one. |
 | `set config` | A | stable | Change a configuration setting in the current scope. |
 | `inspect limits` | A | stable | Show the effective non-secret runtime resource limits and the range each may take. *(new in v0.4.1)* |
+| `inspect presentation` | D | stable | Show the session's presentation profile and, for values piped in, how they are drawn and which source decided. *(new in v0.7)* |
+| `set terminal` | H | stable | Put the terminal back into the modes the shell knows after a program left it corrupted. *(new in v0.7)* |
 | `get context` | E | experimental | Show the context stack — the working directory, active object and active link. |
 | `leave context` | E | stable | Pop the active context. |
 
@@ -108,6 +110,9 @@ Details: [Processes](Processes).
 | `enter process` | E | stable | Push a process onto the context stack so later commands need no selector. |
 | `set process` | C | stable | Adjust mutable process attributes such as scheduling priority. |
 | `send signal` | C | stable | Deliver a signal to the processes arriving through the pipeline. |
+| `get cgroup` | C | stable | Enumerate the control groups of the unified hierarchy. *(new in v0.6.4)* |
+| `get namespace` | C | stable | Enumerate the kernel namespaces the caller's view of the process table reaches. *(new in v0.6.4)* |
+| `get kernel` | C | stable | The running kernel, the operating system it boots, and how long it has been up. *(new in v0.6.4)* |
 
 ## Files
 
@@ -165,6 +170,7 @@ Details: [Network](Network).
 | `get socket` | C | stable | Enumerate sockets as structured records. |
 | `get connection` | C | stable | Enumerate connection-oriented socket views. |
 | `get interface` | C | stable | Enumerate interfaces, their addresses and their state. |
+| `get address` | C | stable | Enumerate the addresses configured on network interfaces, one record each. *(new in v0.6.4)* |
 | `get route` | C | stable | Enumerate routing table entries. |
 | `get neighbor` | C | stable | Enumerate ARP and NDP neighbours. |
 | `resolve dns` | C | stable | Perform an explicit DNS resolution. |
@@ -331,7 +337,8 @@ accept the plan they are handed through the pipe as well as by reference.
 ## Remote links
 
 Details: [Remote Links](Remote-Links). The `host-key` commands decide which machines this shell
-links to; the `client-key` commands decide which clients a listening agent on this machine accepts.
+links to; the `client-key` commands decide which clients a listening agent on this machine accepts;
+`get peer-key` shows the identities this shell presents to the other side.
 
 | Command | Phase | Stability | What it does |
 |---|---|---|---|
@@ -361,6 +368,7 @@ links to; the `client-key` commands decide which clients a listening agent on th
 | `add client-key` | H | experimental | Authorize a client key to observe this machine, and nothing else. *(new in v0.4.1)* |
 | `set client-key` | H | experimental | Change what an authorized client key may do, by exact capability id. *(new in v0.4.1)* |
 | `remove client-key` | H | experimental | Revoke a client key, so its next connection is refused. *(new in v0.4.1)* |
+| `get peer-key` | H | experimental | List this shell's own identities by fingerprint, and whether each is the link identity. *(new in v0.6.6)* |
 
 ## KUANG/11 plugins
 
@@ -404,7 +412,7 @@ the shell runs itself*.
 | `raw <program>` | run a program as typed: no adapter, no decoder, its own bytes and exit status |
 | `adapt <program>` | run a program through its adapter and yield values, or refuse with `adapter.required_for_structured_pipeline` |
 | `set env NAME = value` | set an environment variable |
-| `set config key = value` | change one of the 70 declared settings for this session — typed, and live; see [Configuration](Configuration) |
+| `set config key = value` | change one of the 84 declared settings for this session — typed, and live; see [Configuration](Configuration) |
 | `remove env NAME` | unset an environment variable |
 | `true` / `false` | exit 0 / exit 1 |
 
@@ -414,7 +422,7 @@ answer with `ono.action-result/1` rows. A target nothing declares is a plain com
 
 ```text
 local://~ > set nonsense x
-ono: Ono-Sendai-E0101 resolve.command_not_found set: command not found
+ono: error: Ono-Sendai-E0101 resolve.command_not_found set: command not found
 ```
 
 ---

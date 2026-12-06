@@ -1,16 +1,16 @@
 # Glossary
 
-Words this project uses precisely, in the order you are likely to meet them, as of Ono 0.6.3.
+Words this project uses precisely, in the order you are likely to meet them, as of Ono 0.8.0.
 
 **Verb** — one of 80 curated action words (`get`, `watch`, `trace`, `stop`, `enter`, `look`,
 `plan`, `apply`, `refresh`, …). The registry is deliberately small so that learning one family teaches you the
 next. `help verbs`.
 
-**Target** — one of 72 nouns a verb acts on (`process`, `file`, `socket`, `service`, `place`,
+**Target** — one of 76 nouns a verb acts on (`process`, `file`, `socket`, `service`, `place`,
 `host-key`, `plan`, `recovery`, `recorder`, …). `help targets`.
 
-**Command** — a verb plus a target (`get process`), or a bare transform (`where`). 222 are
-declared and all 222 run (`get command | count`).
+**Command** — a verb plus a target (`get process`), or a bare transform (`where`). 229 are
+declared and all 229 run (`get command | count`).
 
 **Selector** — a positional argument that identifies what to act on: the `4419` in
 `get process 4419`.
@@ -101,6 +101,10 @@ are settings, not opinions.
 **Trail** — the movements of this session, in the order you made them. `back` retraces it; `up`
 does not. Session state, not written to disk unless you ask.
 
+**Scope marker** — the boundary a place lies behind: `container:<id>`, or `namespace:pid:[<inode>]`
+where a process's pid namespace differs from the shell's. The path and the trail show it, and
+stepping across one prints `crossing scope: A -> B` on the diagnostic stream *(v0.6.4)*.
+
 **Pin** — a landmark of your own. `pin --name edge-proxy`, then `jump @edge-proxy`. Persists
 across sessions, which the trail does not.
 
@@ -109,7 +113,9 @@ across sessions, which the trail does not.
 never rendered as empty.
 
 **`@`, `@N`, `@-1`** — the row picked in a `view`, row N of the last shown result, and the
-previous result.
+previous result. At an interactive terminal a result names itself in its footer
+(`2 Process values  result 17 (@-1)`); `@-N` reaches it until it expires, and after that it is
+`result.expired`, never run again *(v0.7)*.
 
 **Link** — a persistent connection to another machine, with negotiation and mounted remote
 providers. `link host`, `enter link`.
@@ -131,11 +137,15 @@ object, the changed fields, and `source` (`poll` or `subscription`).
 **Graph** — what `trace` returns: nodes, edges with `relation`, `direction`, `confidence` and
 `provider`, plus truncation and failure records.
 
+**Pushdown** — a `where` directly after a producer hands the provider the comparisons it
+declared it can decide at the source, and decides them again on what comes back; `explain` names
+what was handed over, and `providers.pushdown` turns it off *(v0.6.4)*.
+
 **Exact vs inferred** — an edge's `confidence`. Exact means the provider observed it. The
 renderer may not imply certainty the provider does not have.
 
 **Error code / name** — `Ono-Sendai-E0202` and `type.unknown_field`, printed together on every
-error line. The code is stable forever; the name is what `try`/`catch` and predicates match on.
+error headline (`ono: error: <code> <name> <message>`). The code is stable forever; the name is what `try`/`catch` and predicates match on.
 
 **Adapter** — a declared contract that turns a known program's output into values: `ps`, `df`,
 `ss`, `git log`, `journalctl` and others. It rewrites the invocation into the program's
@@ -190,9 +200,28 @@ remote, graph, container, systemd and KUANG/11 tiers, for containers and embedde
 it leaves out answers `resolve.not_in_build`.
 
 **Spec / ADR** — the checksummed specifications (eleven in `docs/specs/`, from the v0.2 base to the
-v0.10 assistance tranche, plus the KUANG/11 addenda), and some 637 architecture decision records
-(up to ADR-0928) that resolve everything they left open. Where two specs overlap, the later wins.
-The specs for v0.7 to v0.10 are written and not yet built. See [Under the Hood](Under-the-Hood).
+v0.10 assistance tranche, plus the KUANG/11 addenda), and some 980 architecture decision records
+(up to ADR-1468) that resolve everything they left open. Where two specs overlap, the later wins.
+The specs for v0.9 and v0.10 are written and not yet built. See [Under the Hood](Under-the-Hood).
+
+**Presentation profile** — what the shell decided, once per session, about where its output goes:
+`rich` for an interactive terminal it can drive, `plain` for that terminal under `--plain`, `dumb`
+for `TERM=dumb` or no `TERM`, `redirected` for a pipe or a file. Values are the same under every profile; only the drawing differs.
+`inspect presentation` shows it *(v0.7)*.
+
+**Guidance region** — what the second Tab opens below the line: the command's usage, input and
+output types and its mutation and risk facts, then the candidates with their kind and type. Esc
+leaves the line as it was *(v0.7)*.
+
+**Deck** — `ono deck`: an optional full-screen workspace with the result, one side view and the
+shell's own command line on one screen. Same parser, evaluator, history and `@N`; only the
+presentation changes. See [The Deck](The-Deck) *(v0.8)*.
+
+**Terminal lease** — the one record of who owns the terminal's modes: the line editor, the Deck,
+a full-screen view such as the map, or a program the shell hands the terminal to. There is one
+owner at a time; a handover to a program and the return are transitions of the lease, and after a
+program the shell restores the cursor, keypad, mouse and focus reporting it found
+*(v0.7, v0.8)*.
 
 **KUANG/11** — the extension runtime. Ono is the deck; KUANG/11 is the software you load into
 it.

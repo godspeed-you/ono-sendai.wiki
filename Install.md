@@ -303,8 +303,100 @@ the repository; the short version, newest first:
 
 Nothing is required: configuration, history, scripts and KUANG/11 packages work as with v0.7.1, and
 plain `ono` is still the normal shell. `ono deck` starts the optional full-screen workspace
-([The Deck](The-Deck)); `ono ./deck` runs a script of that name. For v0.7.0 and v0.7.1, read
-`docs/MIGRATION.md` §17 and §18 in the repository.
+([The Deck](The-Deck)); `ono ./deck` runs a script of that name.
+
+### To v0.7.1 — compile your components once, and grant what an observer reads
+
+A security release (MIGRATION §18). wasmtime moves to 48.0.11, so every compiled component is
+refused once with `Ono-Sendai-K11105`, naming the `kuang-compile …` command to run; native-process
+packages are unaffected. If you run a listening agent:
+
+- **An observing client reads file content and environment values only when granted them by
+  name.** `read file`, `tail file` and `get env` over a link answer `E1203 remote.capability_denied`
+  until you run `set client-key <fingerprint> --allow file.read --allow env.read` — `--allow` sets
+  the exact list, so name what the client already holds in the same command. A secret-named
+  environment variable is served as `<redacted>` under every grant, and an agent serves none of its
+  account's shell-session state (`get job`, `get link`, `get plugin`, …) to any peer.
+- **One source may hold at most four pending handshakes**, and a peer that sends nothing for two
+  seconds is closed.
+- **A client key's label and a pinned host's name are one word**; a label with whitespace, `=` or
+  a leading `#` is refused when written anew.
+- **The agent's audit line quotes a value that is not a plain token**
+  (`requested_capability="get process"`).
+
+Everywhere else: `read file` reads at most 128 MiB and refuses devices; `tail file` hands a line
+longer than 1 MiB over in pieces; a `process.exec` program of a plugin runs in
+`~/.local/state/ono/kuang/<id>/work`; a consent answer stores exactly the values it showed — review
+`get capability --plugin <id>` for grants an earlier release stored with pattern characters; a
+rootless container's processes have `container = null`; `get process --tree` nests at most 256
+levels; `explain` and completion start no program to learn an adapter's version.
+
+### To v0.7.0 — the error headline, the preview and expiring results
+
+Nothing is required: no component needs `kuang-compile`, configuration parses as before and the
+history file migrates itself. Values, schemas and what `to yaml`, `to csv` and `to text` write are
+unchanged. What a script can see (MIGRATION §17, and [Output and Rendering](Output-and-Rendering)):
+
+- **An error reads `ono: error: <code> <name> <message>`**, then `target:`, `caused by:` and
+  `help:` lines where the error carries them. A script that matches the code or the name is
+  unaffected; one that matches the whole stderr line has to follow.
+- **`render.table.max_rows` bounds only what a terminal shows.** A pipe, a file and `ono -c` get
+  every value; bound them with `take` where a script relied on the cut.
+- **A result reference past retention fails**: `@-N` naming an evicted or aged-out result is
+  `E2001 result.expired`, and results expire after a day by default
+  (`limits.history_result_age_ms`).
+- **No `TERM` is a dumb terminal**, and `NO_COLOR` keeps the layout (`--plain` gives the plain one).
+- **`to json` and `to jsonl` escape DEL, the C1 controls and format characters** as `\uXXXX`; the
+  document parses to the same value.
+- **A job that ended unsuccessfully reads `failed`** in `jobs`, `get job` and the prompt.
+- **A completed name that is not a bare word is inserted quoted.**
+
+### To v0.6.6 — compile your components once; a listening agent reads its configuration
+
+wasmtime moves to 48.0.10: compile each component once with the `kuang-compile …` command the
+refusal names (MIGRATION §16).
+
+- **A listening agent reads `config.ono` and the `ONO_*` environment, as the shell does, and
+  refuses to start on any configuration problem** — an unknown key, an unreadable file or a value
+  out of range, a broken `/etc/ono/config.ono` included. Check the configuration before you
+  restart an agent.
+- **Package names are validated before any package manager runs**: a name beginning with `-`,
+  apt patterns and rpm globs are refused with `type.mismatch`. `set package <name> --latest` is new.
+- **`changes` refuses a window of more than 50,000 events** with `E1101 resource.item_limit`;
+  narrow `--since`/`--until` or name a target.
+- **`set client-key --allow a --allow b` grants both**; trust and authorization stores are written
+  `0600` under a lock, and an update can be refused `io.busy` while another shell holds it.
+- **`ono --agent` over stdio exits 0 after refusing a caller that never said hello**, having
+  written the refusal on stdout.
+- Event lookups (`at event`, `inspect event`, `why event`) answer with the code that says what
+  happened, where they used to say `E1301` for every case.
+
+v0.6.5 and v0.6.6 peers interoperate in both directions.
+
+### To v0.6.5 — a destructive plugin command needs `--confirm`
+
+wasmtime is unchanged, so components compiled by v0.6.4 load (MIGRATION §15).
+
+- **A plugin command declared `risk: destructive` needs `--confirm` on every run**, in a script, a
+  job and at a terminal alike. The Kubernetes provider's `remove k8s-resource` is one, so even its
+  default server dry run reads `… --confirm`.
+- **`get plugin` answers `ono.plugin/2`**, which has no `isolation` field; `execution_tier` names
+  what an instance runs in, and `memory`, `cpu_time` and `jobs` are measured.
+- **A package whose mutating command declares no risk, or one below its capabilities, is
+  `package.invalid`**; its author has to declare it.
+- A background job shares the session's plugin instances; an invocation beyond a package's
+  concurrency ceiling waits for a slot.
+
+### To v0.6.4 — compile your components once more
+
+wasmtime moves to 48.0.8, so every compiled component is refused once with `Ono-Sendai-K11105`,
+naming the `kuang-compile …` command; reinstalling the plugin with `install plugin` does the same
+(MIGRATION §14). Nothing a correct v0.6.3 configuration or script relies on was removed. What can
+look different: `enter <unit>.service` means the service and a cgroup is named by its path; a
+redirected view follows a stated `COLUMNS`; `look` at the local root prints the links; an object
+place carries scope markers, and crossing one prints a line on the diagnostic stream; several
+schemas gained fields; and a journal entry whose `PRIORITY` is not one digit `0`–`7` is reported as
+`E0908`.
 
 ### To v0.6.3 — compile your components once more, and read a few answers again
 

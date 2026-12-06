@@ -22,6 +22,64 @@ and the next stage gets the objects, not the pixels.
 
 ---
 
+## New in v0.8 — the Deck
+
+`ono deck` opens an optional full-screen workspace that keeps three things on one screen: the
+result you are looking at, one side view — where commands run, your history, help for the command
+you are typing, jobs, where a result came from — and the shell's own command line. Commands run
+exactly as at the prompt, with the same parser, history and `@N` references. A result never
+refreshes itself, selecting a row runs nothing, and `vim` or `less` get the real terminal and hand
+it back. The normal shell stays the default; plain `ono`, scripts and pipes behave as in v0.7.1.
+See [The Deck](The-Deck).
+
+## New in v0.7.1 — security fixes
+
+A security release with no new capability. It closes what the audit of 2026-12-04 found in
+0.7.0; nine of the issues are described in published security advisories. A client observing a
+listening agent reads the content of its files and the values of its environment only where they
+were granted by name; a restore reaches every object through directory descriptors it holds; a
+plugin's consent grants exactly the values the question showed. Component plugins need
+`kuang-compile` once after the upgrade. See [Install](Install) and [Remote Links](Remote-Links).
+
+## New in v0.7 — one path from a value to the terminal
+
+The shell decides once what the terminal can do, draws every result through one view tree, and
+turns every character from outside into a visible escape on the way out. Tables fit a narrow
+terminal and mark what they left out; a result names itself — `2 Process values  result 17 (@-1)`
+— and `@-1` reaches it until it expires; the second Tab explains the command being typed;
+`--plain`, `--rich` and `--color` say how you want it drawn, and `inspect presentation` says why
+it looks the way it does. A pipe, a file and `ono -c` now get every value, and an error reads
+`ono: error: <code> <name> <message>`. See [Output and Rendering](Output-and-Rendering).
+
+## New in v0.6.6 — remote and change stabilization
+
+A listening agent reads the configuration the shell reads and refuses to start on a broken one;
+a refused peer is told why, within a bound. A link's latency is measured when a view shows it,
+`watch host` reports whether the held link answers, `map links --depth 2` draws the hop beyond,
+and `follow host --resolve` follows one connection to the linked host it reaches. The temporal
+ledger says what became of an event it cannot show, and `why <target>` explains the target you
+name. `set package <name> --latest` updates a package, and every package name is checked before a
+package manager sees it. See [Remote Links](Remote-Links), [Time and History](Time-and-History)
+and [Changing Things](Changing-Things).
+
+## New in v0.6.5 — plugins keep the host's promises
+
+A destructive plugin command needs `--confirm` on every run, exactly as `protect` does, and a
+package's declared risk can no longer sit below its capabilities. A background job runs a package
+in the session's one instance; a contributed place keeps its pin and sits in the scope its package
+declares; a contributed relation has a name and a cost. `get plugin` answers `ono.plugin/2`, with
+measured memory and CPU time. See [Plugins](Plugins-KUANG-11).
+
+## New in v0.6.4 — the system model answers what it names
+
+Cgroups, namespaces, addresses and the kernel are things you can `get`. A process reaches the
+endpoints it is connected to, a container or namespace boundary is marked where a place lies behind
+one, and `trace container` reaches the container's processes, cgroup, namespaces and mounts. The
+map searches beyond what it drew, a `where` hands the journal the comparisons it can decide at the
+source, and `trace process <pid>` asks for the one process it names. Component plugins need
+`kuang-compile` once after the upgrade. See [Spatial Navigation](Spatial-Navigation),
+[The Map](The-Map) and [Trace and the Graph](Trace-and-the-Graph).
+
 ## New in v0.6.3 — language and contract stabilization
 
 A stabilization release: the language and the contracts each promise one thing, and the
@@ -112,12 +170,12 @@ local/compute://~ > look
 COMPUTE / PC12-Ubuntu   local/compute
 
  exits
-   processes      264
-   services       585
+   processes      305
+   services       576
    jobs           0
-   cgroups        unsupported — no provider answers for cgroups
+   cgroups        154
 
- 799 more neighbours not shown — `near` lists them
+ 960 more neighbours not shown — `near` lists them
 ```
 
 You can find the listening web service without knowing that it is nginx. Start at
@@ -148,12 +206,13 @@ geography) and [The Map](The-Map) (the graph, drawn four ways),
 [Changing Things](Changing-Things) (a change you can read before it happens),
 [Live Watching](Live-Watching) (tables that move because the machine moved),
 [Trace and the Graph](Trace-and-the-Graph) (relationships the kernel actually asserts),
-[Remote Links](Remote-Links) (other hosts become places too).
+[Remote Links](Remote-Links) (other hosts become places too),
+[The Deck](The-Deck) (a result, a side view and the command line on one screen).
 
 **Something is broken or confusing.** [Errors and Exit Codes](Errors-and-Exit-Codes) and
 [Troubleshooting](Troubleshooting).
 
-**Want the full inventory.** [Command Index](Command-Index) lists every command — all 222 run
+**Want the full inventory.** [Command Index](Command-Index) lists every command — all 229 run
 in this build. [What Is Not Built Yet](What-Is-Not-Built-Yet) is the other half of that story:
 what is shallow, unproven or known to be wrong.
 
@@ -163,17 +222,17 @@ what is shallow, unproven or known to be wrong.
 
 Ono ships a **contract** and an **implementation**, and the contract is written first.
 
-The contract declares 222 commands — the whole designed surface, with schemas, options and
+The contract declares 229 commands — the whole designed surface, with schemas, options and
 error codes — and `help` and the reference pages are generated from it. Every one of them runs:
 
 ```text
 local://~ > get command | count
 VALUE
-222
+229
 ```
 
-What remains is *depth*: a `trace container` that knows only the image edge, a `watch socket`
-that polls, a handful of defects named with their issue numbers in
+What remains is *depth*: a selector miss that still takes longer than its target on a busy host,
+a `watch socket` that polls, a handful of defects named with their issue numbers in
 [What Is Not Built Yet](What-Is-Not-Built-Yet). The shell itself is candid: `explain` shows the
 plan, a refusal is a structured error that names itself, and nothing is faked.
 
@@ -195,6 +254,8 @@ plan, a refusal is a structured error that names itself, and nothing is faked.
   [Live Watching](Live-Watching)
 - `trace`, which draws the graph from `/proc/<pid>/fd` and friends and refuses to imply
   certainty it does not have. [Trace and the Graph](Trace-and-the-Graph)
+- Output drawn once and drawn carefully: tables that fit the terminal, results that name
+  themselves, and text from outside shown as visible escapes. [Output and Rendering](Output-and-Rendering)
 - `explain`, which shows you the plan — provider, capability, privilege, risk — before a single
   byte of it happens. [Help and Discovery](Help-and-Discovery)
 - Remote links that authenticate both ends, refuse an unpinned host and an unauthorized client,
@@ -208,21 +269,24 @@ plan, a refusal is a structured error that names itself, and nothing is faked.
 ## What will bite you
 
 Read [What Is Not Built Yet](What-Is-Not-Built-Yet) before you get attached. The short version:
-the mutations that need root have been proven to *refuse* correctly and are unproven as
-succeeding; `trace container` knows only the image edge; `changes --since` answers an interval nothing recorded with an empty success;
-and a few renderings are rough. `get package` speaks dpkg/apt and the RPM database through
+most mutations that need root are proven to *refuse* correctly, and only a few — the account
+tools and a package hold — are proven succeeding as root, in the acceptance container;
+`changes --since` answers an interval nothing recorded with an empty success; and a few renderings
+are rough. `get package` speaks dpkg/apt and the RPM database through
 `dnf`, `yum` or `zypper`; other package managers are refused by name. If you are upgrading from
 v0.4.x, read the upgrade notes on [Install](Install) — a component plugin needs `kuang-compile`
-once after every upgrade that changes the WebAssembly engine, v0.6.3 among them.
+once after every upgrade that changes the WebAssembly engine, v0.7.1 the latest of them. The
+[Deck](The-Deck) is new and opt-in: one person has evaluated it, and its value is not yet
+confirmed by sustained use.
 
 ---
 
 *Ono-Sendai builds the cyberspace decks in Gibson's Sprawl. The command is `ono`, the extension
 runtime is called KUANG/11, and yes, the naming is entirely on purpose. See
 [Under the Hood](Under-the-Hood) if you want the project's own documents — the specifications,
-some six hundred and sixty architecture decision records, and the gate that has to go green.*
+nearly a thousand architecture decision records, and the gate that has to go green.*
 
-**Version documented here:** **v0.6.3**, released on 2026-10-08 — `ono --version` answers
-`ono 0.6.3`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
+**Version documented here:** **v0.8.0**, released on 2026-12-06 — `ono --version` answers
+`ono 0.8.0`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
 and aarch64 attached to it; see [Install](Install). Linux only. Every page describes the product
-as of Ono 0.6.3.
+as of Ono 0.8.0.
