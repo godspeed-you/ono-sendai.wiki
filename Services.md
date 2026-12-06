@@ -23,26 +23,37 @@ and no regex on top. (`systemctl list-units` and `systemctl show` do have declar
 ```text
 local://~ > get service | where name ~= /ssh/ | select name state substate enabled
 NAME                      STATE     SUBSTATE   ENABLED
-ssh.socket                active    running    true
-sshd@sshd-keygen.service  inactive  dead       null
-sssd-ssh.socket           inactive  dead       true
-ssh.service               active    running    false
-system-sshd.slice         inactive  dead       null
-sssd-ssh.service          inactive  dead       null
 sshd-unix-local.socket    active    listening  null
 sshd-keygen.service       inactive  dead       true
+system-sshd.slice         inactive  dead       null
+ssh.service               active    running    false
+sssd-ssh.service          inactive  dead       null
+sshd@sshd-keygen.service  inactive  dead       null
+ssh.socket                active    running    true
+sssd-ssh.socket           inactive  dead       true
 
 local://~ > get service | group state
 KEY       COUNT
-active      372
 inactive    213
+active      363
 
 local://~ > get service | where state == "failed" | select name description
 ```
 
 `ono.service/1` carries `name`, `description`, `state`, `substate`, `pid`, `enabled`, `since`,
-`provider` and `unit_file`. The selector is a unit name — `get service ssh.service` — and
-`--provider` picks a named service provider instead of the active one.
+`restarts`, `provider`, `unit_file` and `dependencies`. `restarts` *(new in v0.6.4)* is systemd's
+`NRestarts`, how often the manager restarted the service since it loaded the unit, null for a
+unit that is no service; it is the evidence behind the `restarting` landmark. `dependencies` is
+`Requires`, `Requisite`, `BindsTo` and `Wants` merged — what the unit needs, never the ordering.
+The selector is a unit name — `get service ssh.service` — and `--provider` picks a named service
+provider in place of the active one.
+
+A name ending in `.service` means the service *(since v0.6.4)*: a bare `enter ssh.service` moves
+to the service's place, and a control group never answers to a unit's name. A cgroup is named by its
+path, `/system.slice/ssh.service`, and `get cgroup` lists them (see
+[Processes](Processes)). A process in a user's own systemd service belongs to that user's
+manager, `user@<uid>.service` *(since v0.7.1)*: a user unit named like a system unit, say a
+delegated `sshd.service`, is never taken for the system's.
 
 On a machine without systemd — or in a build without the systemd provider — the commands answer
 `provider.unavailable` (E0401), never an empty list, so "there is no service manager here" stays distinguishable from
@@ -152,8 +163,8 @@ set is refused before anything is resolved:
 
 ```text
 local://~ > set service cron.service
-ono: Ono-Sendai-E0201 type.mismatch `set service` needs a property to set, and none was given
-  name what should change: --enabled
+ono: error: Ono-Sendai-E0201 type.mismatch `set service` needs a property to set, and none was given
+  help: name what should change: --enabled
 ```
 
 ## Standing inside a service
@@ -162,7 +173,7 @@ ono: Ono-Sendai-E0201 type.mismatch `set service` needs a property to set, and n
 local://~ > enter service ssh.service
 local/service/ssh.service://service/ssh.service > get process | select pid name
     PID  NAME
-1325560  sshd
+2600624  sshd
 local/service/ssh.service://service/ssh.service > get context
 DEPTH  KIND    TARGET   IDENTITY
     0  local   null     null
@@ -208,11 +219,13 @@ stream whose output is neither a terminal nor a serialiser is refused with the f
 
 ```text
 local://~ > watch service
-ono: Ono-Sendai-E0801 stream.unbounded_operation a live stream needs a representation when nobody is watching it
-  write it as it arrives with the streaming serializer — `watch process | to jsonl` — or bound it with `take` (spec §18.3, ADR-0954)
+ono: error: Ono-Sendai-E0801 stream.unbounded_operation a live stream needs a representation when nobody is watching it
+  help: write it as it arrives with the streaming serializer — `watch process | to jsonl` — or bound it with `take` (spec §18.3, ADR-0954)
 ```
 
-(That is what you see when stdout is not a terminal — at a prompt you get the live table.)
+(That is what you see when stdout is not a terminal — at a prompt you get the live table. Since
+v0.7 a plain or dumb terminal gets the rows that changed appended, with `removed <identity>` for
+a unit that went away.)
 
 ## Tracing
 
@@ -256,6 +269,29 @@ its human text parsed — and a machine without journald answers `provider.unava
 never an empty journal. Typed `journalctl -u ssh.service -n 20` with a typed stage after it goes
 through the same decoder.
 
+A `where` directly after `get journal` is handed to journald where it can be *(since v0.6.4)*:
+the journal provider declares that it decides `priority` comparisons at the source, so
+`get journal | where priority <= 3` asks `journalctl --priority` for those entries alone, and the
+`where` still checks every record that comes back. On a large journal that is the difference
+between reading everything and reading the few lines you asked for. `explain` names the handover:
+
+```text
+local://~ > explain get journal | where priority <= 3
+PIPELINE
+1. get journal
+   command      ono.journal.get
+   provider     systemd-journal
+…
+   note         hands the provider `systemd-journal` the comparison `priority <= 3` of the `where` after it, which the provider declared it can decide at its source; the `where` still decides every record (ADR-0980)
+…
+```
+
+The setting `providers.pushdown` (default `true`) turns the handover off. A journal entry's
+`PRIORITY` is read only as one digit `0`–`7`, the form journald writes itself; anything else —
+`03`, `+2`, `8` — is `Ono-Sendai-E0908 adapter.schema_violation` from `get journal` and `get log`.
+With the handover on, such an entry, or one without `PRIORITY`, is left out of the answer to a
+priority `where`, because `journalctl --priority` never returns it.
+
 `get log` is the severity-levelled view over the same records, `ono.log-record/1`, with a
 `level` word (`emerg` … `debug`) beside the numeric priority:
 
@@ -274,6 +310,10 @@ Options: `--service <ref>`, `--since`, `--until`, `--level <word>` (a minimum se
 severity with `--level`, not with `where level >= error`: `level` is a string, so that
 comparison is alphabetical and lets `info` through. A field the schema does not declare —
 `where prio == 1` — is refused before the journal is read.
+
+One rough edge, left open in v0.7 (DF-8): completion after a service verb offers the working
+directory's files. `stop service ` + Tab Tab lists paths, and `get service cr` + Tab offers
+nothing. Type the unit name, or find it with `get service | where name ~= /cr/` first.
 
 ## Recipes
 
@@ -306,17 +346,25 @@ get service | group state
 
 ```text
 local://~ > jump service/ssh.service; look
-ssh.service / PC12-Ubuntu   local/service/ssh.service
+ssh.service / example   local/service/ssh.service
 
  exits
    processes      1
    dependencies   5
-   cgroup         unsupported — no provider answers for the `cgroup` of a Servic
-   listeners      unsupported — no provider answers for the `listeners` of a Ser
+   cgroup         unsupported — no provider answers for the `cgroup` of a Ser...
+   listeners      unsupported — no provider answers for the `listeners` of a ...
    dependents     0
+
+ landmarks
+   sshd           recently changed — started 2026-12-06T13:34:43.18Z
+   ssh.socket     recently changed — since 2026-12-06T13:34:43.353738Z
+   ssh.service    recently changed — since 2026-12-06T13:34:43.353526Z
+   sshd           privileged — running as root
 ```
 
 `dependencies 5` and `dependents 0` are the unit's real graph — `follow dependencies` walks it.
+The service's own `cgroup` and `listeners` exits still have no provider; the process's `cgroup`
+exit does, so `follow processes` and then `follow cgroup` reaches the unit's control group.
 `enter service ssh.service` does the same movement *and* pushes the context frame that narrows
 subsequent commands; see [Context and Navigation](Context-and-Navigation) for the difference.
 

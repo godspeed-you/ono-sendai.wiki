@@ -11,13 +11,13 @@ acts, and a bulk deletion over the configured threshold refuses until you confir
 | `get dir` | works | directory entries |
 | `find file` | works | walks a tree; `--name`, `--depth`, `--kind`, `--follow-symlinks` |
 | `enter dir` | works | the filesystem context |
-| `read file` | works | bytes, or text with `--encoding` |
+| `read file` | works | bytes, or text with `--encoding`; at most 128 MiB, no devices |
 | `write file` | works | from the pipeline; `--overwrite`, `--append` |
 | `copy file` / `move file` | works | `--recursive`, `--preserve`, `--overwrite` |
 | `remove file` / `remove dir` | works | `--recursive`, `--confirm` |
 | `set file` / `set dir` | works | `--mode`, `--owner`, `--group`, `--recursive` |
-| `trace file` | works | which processes hold the file open |
-| `tail file` | works | `--lines`, `--follow` (on by default) |
+| `trace file` | works | which processes hold the file open; `--users` |
+| `tail file` | works | `--lines`, `--follow` (on by default); lines of at most 1 MiB per value |
 | `watch file` | works | inotify subscription, snapshots and changes; `--recursive` |
 | `open file` | works | the associated handler, or `--with` |
 | `enter file` | works | the file as the active object |
@@ -62,7 +62,8 @@ Directories you cannot read report per-entry errors on the error channel and the
 going, which is exactly what you want:
 
 ```text
-ono: Ono-Sendai-E0302 io.permission_denied /etc/credstore: Permission denied
+ono: error: Ono-Sendai-E0302 io.permission_denied /etc/credstore: Permission denied
+  target: /etc/credstore
 ```
 
 ## `get dir` — the entries
@@ -78,6 +79,25 @@ e2scrub.conf  file        685 B  2026-02-13 13:17:00 +01:00  root
 `--all` includes dotfiles, `--recursive` descends. With no path it lists the current filesystem
 context. This is the one you want most of the time — `get file /etc` describes the directory
 *itself*, which surprises everyone exactly once.
+
+A file name is text from outside, and it is drawn inert *(new in v0.7)*: a control character,
+DEL, a bidirectional override or an invisible format character in a name is shown as a visible
+escape, so a name cannot move the cursor or recolour the terminal. The value itself is unchanged,
+and `to json` writes it as a JSON escape:
+
+```text
+local://~/tree > get dir odd | select name
+NAME
+bell\u{7}name
+red\u{1b}[31mx
+
+local://~/tree > get dir odd | select name | to json
+[{"name":"bell\u0007name"},{"name":"red\u001b[31mx"}]
+```
+
+Tab completion inserts a file name that is not a bare word quoted, the way the language reads
+it, so `get file my` + Tab writes `get file "my notes.md"` and a name holding a space or a `;`
+can no longer split the line *(new in v0.7)*.
 
 ## `find file` — walking a tree
 
@@ -168,6 +188,26 @@ local://~/tree > read file a.md --encoding utf-8 | to json
 ["x"]
 ```
 
+The content becomes one value, so `read file` takes at most 128 MiB *(since v0.7.1)*. A larger
+file is refused before a byte is read, and a character device, a block device or a socket is
+refused because it has no end to bound (a FIFO is still read):
+
+```text
+local://~/tree > read file big.img
+ono: error: Ono-Sendai-E1102 resource.byte_limit big.img holds more than 134217728 bytes, the most `read file` takes into one value
+  target: big.img
+  help: `tail file` reads the end of a large file line by line, and `get file` describes it without reading it
+
+local://~/tree > read file /dev/zero
+ono: error: Ono-Sendai-E0402 provider.unsupported /dev/zero is a character device, and `read file` reads files: a device or a socket has no end its content can be bounded by
+  target: /dev/zero
+  help: read a device with a program made for it, and bound what it produces downstream
+```
+
+The bound is fixed; raising `limits.materialize_bytes` does not move it. Over a link the far agent
+reads at most one frame (1 MiB) into the value and refuses a FIFO, and an observing client needs
+the `file.read` grant for file content at all (see [Remote Links](Remote-Links)).
+
 `write file` takes its content from the pipeline. It creates, refuses to replace unless told
 to, and appends on request:
 
@@ -232,8 +272,8 @@ first — in a script that means it refuses until you write `--confirm`:
 
 ```text
 local://~/tree > set config safety.confirm.bulk_threshold = 1; remove file a.md b.txt
-ono: Ono-Sendai-E0701 safety.confirmation_required `remove file` would act on 2 objects, which is more than the bulk threshold of 1
-  nothing was changed. Write `--confirm` to act on all 2 (spec §17.4), or narrow the selection
+ono: error: Ono-Sendai-E0701 safety.confirmation_required `remove file` would act on 2 objects, which is more than the bulk threshold of 1
+  help: nothing was changed. Write `--confirm` to act on all 2 (spec §17.4), or narrow the selection
 ```
 
 The threshold defaults to 100 (`safety.confirm.bulk_threshold`, see
@@ -252,14 +292,15 @@ intent
   remove file app.log
 
 targets
-  /home/william/.cache/wiki-work/a2/tree/ft/app.log
+  /home/operator/tree/app.log
 
 planned
-   1  − remove file app.log  /home/william/.cache/wiki-work/a2/tree/ft/app.log
-   2    copy /home/william/.cache/wiki-work/a2/tree/ft/app.log into the Ono r...
+   1  − remove file app.log  /home/operator/tree/app.log
+        proposed  − remove /home/operator/tree/app.log  GUARANTEED
+   2    copy /home/operator/tree/app.log into the Ono recovery store
 
 impact
-  direct        /home/william/.cache/wiki-work/a2/tree/ft/app.log
+  direct        /home/operator/tree/app.log
   unknown       ? its `openers`
 
 protection
@@ -269,7 +310,7 @@ protection
     filesystem-persistent  preserve-exact    PROTECTED      ↔
 …
 verification
-  file /home/william/.cache/wiki-work/a2/tree/ft/app.log exists == false
+  file /home/operator/tree/app.log exists == false
 
 approval
   none required
@@ -285,9 +326,8 @@ releases a copy you no longer want. `plan write file …` gets the same protecti
 content it would replace. The whole cycle — plan, protect, apply, verify, recover — is in
 [Changing Things](Changing-Things).
 
-One rough edge (issue #144): the file-copy provider is registered only when the recovery store
-can be opened. A session whose store is unusable plans file changes as unprotected without
-naming the store as the reason.
+When the recovery store cannot be opened, the plan's coverage lists `ono.recovery.file-copy` as
+unavailable with the store's error, and the plan is `unprotected` *(since v0.6.6, issue #144)*.
 
 ## Following, watching, tracing
 
@@ -310,6 +350,12 @@ live stream. Since v0.4 the follow is **inotify-driven**: the kernel says when t
 and a one-second sweep is the fallback for a filesystem inotify cannot watch — and the bound on
 how long a log rotation can go unnoticed on a silent one. A file replaced under the tail is
 picked up at its new inode; a file that shrinks is read again from its start.
+
+Both ends are bounded *(since v0.7.1)*. The existing lines are read backwards from the end of the
+file, at most 128 MiB of them, and a line longer than 1 MiB — in the file or appended while
+following — arrives as consecutive values of at most 1 MiB each, with no byte dropped. `tail
+file` refuses a device or a socket as `read file` does, so it is the way to reach the end of a
+file too large to read whole.
 
 `watch file <path>` (with `--recursive` for a tree) emits `ono.file-event/1` values whose
 `source` is now `subscription` rather than `poll`, and the field is still there so you always
@@ -336,6 +382,21 @@ A file nobody holds traces to a graph with one node and no edges — the graph n
 edge. `open file <path>` hands the file to its associated handler (`--with <program>` names
 one), and `enter file <path>` makes it the active object so `read file --encoding utf-8` and
 `get file` need no path.
+
+As a place in the [spatial interface](Spatial-Navigation), a file lists its `owner` as
+`available on request`, and a plain `look` leaves it at that. `follow owner` asks for it *(since
+v0.6.4)* and moves to the user that owns the file, as do `follow owner --resolve` and
+`near --type user`:
+
+```text
+local://~ > jump file//etc/hostname; follow owner; look
+root / example   local/user/root
+
+ exits
+   groups         1
+   processes      unknown — available on request
+   files          unsupported — no provider answers for the `files` of a User
+```
 
 ## Recipes
 

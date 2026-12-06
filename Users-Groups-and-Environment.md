@@ -48,7 +48,7 @@ The provider is NSS, and it says so:
 
 ```text
 local://~ > get user root | inspect | select provenance | to json
-[{"provenance":{"provider":"linux.nss","observed":"2026-10-05T06:59:35.855825148Z","source":"getpwnam(3) / getpwuid(3)","link":"local","schema":"ono.user/1","confidence":null}}]
+[{"provenance":{"provider":"linux.nss","observed":"2026-12-06T13:36:49.851963151Z","source":"getpwnam(3) / getpwuid(3)","link":"local","schema":"ono.user/1","confidence":null}}]
 ```
 
 Wherever another record points at a user — a process's `user`, a file's `owner` — the table
@@ -64,10 +64,10 @@ GID  NAME    MEMBERS
   2  bin     []
 
 local://~ > get group root
-local://~ > get group | where "william" in members | select name members | take 2
+local://~ > get group | where "operator" in members | select name members | take 2
 NAME   MEMBERS
-adm    [syslog, william, mars-default]
-cdrom  [william]
+adm    [syslog, operator]
+cdrom  [operator]
 ```
 
 `ono.group/1` is `gid`, `name`, `members`. Note that `members` holds the *supplementary*
@@ -78,9 +78,9 @@ as `getent group` shows it.
 
 ```text
 local://~ > get env | take 2
-NAME        VALUE                      EXPORTED
-AI_AGENT    claude-code_2-1-286_agent  true
-CLAUDECODE  1                          true
+NAME  VALUE           EXPORTED
+HOME  /home/operator  true
+LANG  C.UTF-8         true
 
 local://~ > get env PATH
 local://~ > get env | where name ~= /^ONO_/ | select name value
@@ -120,15 +120,28 @@ VALUE
 0
 ```
 
+### Over a link
+
+A remote client sees a host's environment only when it was granted `env.read` *(since v0.7.1)*.
+A client added with `add client-key` observes, and an observer is refused `get env` over the link
+with `Ono-Sendai-E1203 remote.capability_denied` (`denied_because=read_not_granted`); `set
+client-key <fingerprint> --allow env.read` grants it, together with the actions the client
+already holds, since `--allow` sets the exact list. Whatever the grant, an agent serves a
+variable as `<redacted>` when its name contains `PASSWORD`, `TOKEN`, `SECRET`, `API_KEY`,
+`CREDENTIAL`, `PASSWD`, `PASSPHRASE`, `PRIVATE_KEY`, `_PWD`, `AUTH`, `DSN` or `COOKIE`, in any
+case, or when its value is a URL with credentials (`scheme://user:pass@host`). `PWD` and `OLDPWD`
+are still served; `SSH_AUTH_SOCK` and `XAUTHORITY` are redacted. Locally, `get env` prints every
+value as it is. See [Remote Links](Remote-Links).
+
 ## Sessions
 
 ```text
 local://~ > get session
-ID  USER     SEAT   TTY   TYPE         STATE   SINCE
-1   william  seat0  tty2  wayland      active  2026-10-01 09:03:11 +02:00
-2   william  null   null  unspecified  active  2026-10-01 09:03:11 +02:00
+ID  USER      SEAT   TTY   TYPE         STATE   SINCE
+1   operator  seat0  tty2  wayland      active  2026-10-01 09:03:11 +02:00
+2   operator  null   null  unspecified  active  2026-10-01 09:03:11 +02:00
 
-local://~ > get session --user william | select id type state
+local://~ > get session --user operator | select id type state
 ```
 
 `ono.session/1` comes from systemd-logind over D-Bus: `id`, `user`, `seat`, `tty`, `type`,
@@ -205,9 +218,9 @@ root
 local://~ > enter user root
 local://user/root > get process | count
 VALUE
-155
+174
 local://user/root > look
-root / PC12-Ubuntu   local/user/root
+root / example   local/user/root
 
  exits
    groups         1
@@ -250,14 +263,14 @@ get session | select id user seat type state
 
 ```text
 local://~ > enter identity; look
-IDENTITY / PC12-Ubuntu   local/identity
+IDENTITY / example   local/identity
 
  exits
-   users          54
-   groups         85
+   users          51
+   groups         82
    sessions       2
 
- 73 more neighbours not shown — `near` lists them
+ 67 more neighbours not shown — `near` lists them
 ```
 
 `enter user root` both pushes a context frame and moves you to the place `local/user/root`

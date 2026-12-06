@@ -23,12 +23,31 @@ ono:sort                    # the transform, forced the other way
 
 Hand `sort` its file as an argument: a redirected `sort < file`, with or without `exec:`, is
 refused with a parse error (E0001) in this build, because `sort` is read as an expression-mode
-head before the prefix is considered. `cat unsorted.txt | sort` works too.
+head before the prefix is considered. `cat unsorted.txt | sort` works too:
+
+```text
+local://~ > exec:sort < unsorted.txt
+ono: error: Ono-Sendai-E0001 parse.syntax a stage whose arguments are expressions cannot be redirected (line 1, column 11)
+  exec:sort < unsorted.txt
+            ^
+  help: serialize the stream first, then redirect: `| to text > file`
+```
 
 Before spawning, Ono looks at the file: a `#!` line or ELF magic goes straight to the kernel,
 text without a shebang goes through `/bin/sh` (as `execvp` would), and a binary that is neither
 fails with status 126 and a structured error *without* spawning. The check happens in the
 parent, because after `fork` the child can do nothing but exit with a number.
+
+A file some process still holds open for writing — a script your editor is saving, a binary a
+build is still linking — is busy, and says so *(since v0.6.4)*. The status stays 126, and the
+error names the file:
+
+```text
+local://~/tree > ./build.sh
+ono: error: Ono-Sendai-E0305 io.busy running /home/operator/tree/./build.sh: Text file busy (os error 26)
+```
+
+Run it again once the writer has closed it.
 
 ## Pipes
 
@@ -80,6 +99,21 @@ ssh prod-db
 less /var/log/syslog
 ```
 
+A program gets the terminal as it would under any other shell *(since v0.7)*: the line editor's
+raw mode and bracketed paste are released before it starts, and it inherits `TERM`, `COLORTERM`,
+`COLUMNS` and `LINES` as the session has them — Ono invents none. `--plain`, `--no-color` and
+the `render.*` settings shape Ono's own output; a program that should go plain needs `NO_COLOR`,
+which it inherits. When the program ends, Ono puts back the cursor, the keypad and mouse and
+focus reporting before the next prompt, also after a program an `apply` ran. If a program left
+more behind, `set terminal sane` restores the rest: the main screen, bracketed paste, autowrap,
+the attributes, the character set, insert mode, reverse video and the scroll region (`help set
+terminal` has the full list). It clears nothing, which stays the work of `reset(1)`, and it fails
+with `io.busy` where the terminal belongs to another process group.
+
+In [The Deck](The-Deck) *(new in v0.8)* programs get the real terminal too: `vim` and `less`
+take the screen and return you straight to the Deck, and a program that leaves output on the
+screen (`ls`, `git status`, `cat`) is followed by `press any key to go back to the Deck`.
+
 `kill %1` signals a job by its number, and a pipeline with native stages can be backgrounded
 like any other — it shows up in `jobs` and in `get job` as a `native` job, and `kill %N` ends
 that one too:
@@ -101,19 +135,23 @@ The job table learns of the signal's effect a moment later: written on one line,
 `sleep 30 &; kill %1; jobs` can still show the job as `running`.
 
 A line that holds a block, a function call or a program between native stages backgrounds too
-(since v0.6.3, ADR-0952): `get process | each { @.pid } &` or `my_function &` runs with an
-evaluator of its own, never reads the terminal, keeps its rebindings to itself, and hands its
-output and status to `fg %N`. [Processes](Processes#jobs) shows a session. Two rules come with
-it:
+(since v0.6.3, ADR-0952), and since v0.6.4 every backgrounded line runs with an evaluator of its
+own: `get process | each { @.pid } &` or `my_function &` never reads the terminal, keeps its
+rebindings to itself, and hands its output and status to `fg %N`. A job's relative paths mean
+the directory it was started in, whatever the foreground does with `cd` afterwards; what it keeps
+is bounded by `limits.command_capture_bytes` (256 MiB); and every job ends with the shell —
+`SIGTERM`, then `SIGKILL` after one bounded grace period. A program meant to outlive the shell
+belongs to a service manager (`systemd-run --user …`). [Processes](Processes#jobs) shows a
+session. Two more rules:
 
 - **A job does not change directory** (ADR-0955). The shell has one working directory and the
   job shares it, so `cd`, `enter <dir>` and a restoring `leave` inside a job are refused with
   `type.mismatch`. Change directory first, or give the program its directory
-  (`make -C <dir>`, `sh -c 'cd <dir> && …'`). In 0.6.3 a bare `cd <dir> &` still runs in the
+  (`make -C <dir>`, `sh -c 'cd <dir> && …'`). In 0.8.0 a bare `cd <dir> &` still runs in the
   foreground and moves the shell.
 - **Ctrl-Z on a program fed by a native stream** — `… | to jsonl | less` — stops the program and
   files the line as a stopped job, and the prompt comes back (ADR-0956). Ctrl-Z on a native job
-  brought forward with `fg` does nothing in 0.6.3; Ctrl-C ends it.
+  brought forward with `fg` does nothing in 0.8.0; Ctrl-C ends it.
 
 There is no `wait` builtin; `fg %N` brings a job forward and collects it. For a native job write
 the number: a bare `fg` can answer `there are no jobs` while `jobs` lists one, and `bg %N` does
@@ -160,16 +198,20 @@ decodes the records:
 
 ```text
 local://~ > df | take 2
-SOURCE     TYPE         SIZE        USED  AVAILABLE  TARGET
-tmpfs      tmpfs   12.16 GiB    3.21 MiB  12.16 GiB  /run
-/dev/sda2  ext4   195.27 GiB  105.23 GiB  80.80 GiB  /
+SOURCE     TYPE         SIZE        USED   AVAILABLE  TARGET
+tmpfs      tmpfs   12.16 GiB    1.85 MiB   12.16 GiB  /run
+/dev/sda2  ext4   392.12 GiB  156.80 GiB  218.08 GiB  /
+provenance: adapted from /usr/bin/df by org.ono.compat.coreutils.df (lines, stable); see `inspect`
 ```
 
 Printed straight to the terminal, `df` renders the same records as a table. Before a
 byte-reading program like `grep`, or redirected into a file, it writes its usual text. `raw df`
 guarantees the bytes, `adapt df` demands the records or fails, and
-`explain df | …` shows the rewritten argv. [External Command Adapters](External-Command-Adapters)
-has the details. For every other program you ask for structure yourself:
+`explain df | …` shows the rewritten argv. A decoded field is text from outside and is drawn
+inert: a control character in a commit subject or a file name shows as a visible escape such as
+`\u{1b}`, never reaches the terminal as a command *(since v0.7)*.
+[External Command Adapters](External-Command-Adapters) has the details. For every other program
+you ask for structure yourself:
 
 ```text
 curl -s https://example.com/api | from json | where status == "open"
