@@ -234,7 +234,8 @@ Everything follows the XDG base directory spec.
 | Configuration | `~/.config/ono/config.ono` | `XDG_CONFIG_HOME`, `ONO_CONFIG_DIR`, `ONO_CONFIG` |
 | System configuration | `/etc/ono/config.ono` | — |
 | Themes | `~/.config/ono/themes/<name>.toml` | `XDG_CONFIG_HOME` |
-| Pinned remote host keys | `~/.config/ono/hosts.json` | `XDG_CONFIG_HOME` |
+| Pinned remote host keys | `~/.config/ono/trusted_hosts` | `XDG_CONFIG_HOME` |
+| Hosts you recorded with `add host` | `~/.config/ono/hosts.json` | `XDG_CONFIG_HOME` |
 | This host's link identity | `~/.config/ono/link_identity.pem` | `--host-key <path>` |
 | Clients a listening agent here accepts | `~/.config/ono/authorized_clients` | `XDG_CONFIG_HOME` |
 | KUANG/11 capability policy | `~/.config/ono/kuang/policy.yaml` | `XDG_CONFIG_HOME` |
@@ -249,9 +250,11 @@ Everything follows the XDG base directory spec.
 | File recovery points | `~/.local/share/ono/change/recovery/` | `XDG_DATA_HOME` |
 | History | `~/.local/state/ono/history.jsonl` | `XDG_STATE_HOME` |
 | Spatial pins | `~/.local/state/ono/pins.json` | `XDG_STATE_HOME` |
-| KUANG/11 audit trail | `~/.local/state/ono/kuang/audit.jsonl` | `XDG_STATE_HOME` |
+| KUANG/11 audit trail | `~/.local/state/ono/kuang/audit.jsonl` (moved aside at 16 MiB, three generations kept) | `XDG_STATE_HOME` |
+| KUANG/11 package history entries | `~/.local/state/ono/history-packages/<package-id>.jsonl` | `XDG_STATE_HOME` |
+| A package's private working directory (`process.exec`) | `~/.local/state/ono/kuang/<id>/work` | `XDG_STATE_HOME` |
 
-Nothing is created until it is needed, and history is not even read until you reach for it. The
+Nothing is created until it is needed. The
 temporal ledger, the plan store and the recovery store are created `0700`/`0600` the first time
 something writes to them; a shell that never records and never plans creates none of them.
 Note what is *not* in that table: the navigation trail. It is session state and is not written

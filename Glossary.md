@@ -127,7 +127,7 @@ providers. `link host`, `enter link`.
 answer is refused by name rather than emptied, and every record says which command on which host
 produced it.
 
-**Host key pin** — a fingerprint you recorded on purpose, in `~/.config/ono/hosts.json`. An
+**Host key pin** — a fingerprint you recorded on purpose, in `~/.config/ono/trusted_hosts`. An
 unpinned host is refused (`E0702`), a changed key is refused (`E0603`), and re-trusting is its
 own command.
 
