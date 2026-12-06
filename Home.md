@@ -124,7 +124,7 @@ than against an exit status; `recover` plans the way back and names every newer 
 discard before it discards one. ZFS, Btrfs and a file-copy provider make the recovery points.
 
 ```text
-local://~ > plan remove file /home/william/.cache/wiki-work/a1/tree/x
+local://~ > plan remove file ~/scratch/tree/x
 PLAN / 32a6  rev 1  sealed
 …
 protection
@@ -167,7 +167,7 @@ is and what it was not allowed to see.
 ```text
 local://~ > enter compute
 local/compute://~ > look
-COMPUTE / PC12-Ubuntu   local/compute
+COMPUTE / example       local/compute
 
  exits
    processes      305
