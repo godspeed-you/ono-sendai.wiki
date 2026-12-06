@@ -7,7 +7,7 @@ A package contributes real commands producing real objects into the same typed p
 native commands — a Postgres plugin gives you `stream<T>` you can `where` and `sort`, not a wall
 of text with a nicer banner.
 
-As of Ono 0.6.3 the whole management surface runs.
+As of Ono 0.8.0 the whole management surface runs.
 
 | Command | Status |
 |---|---|
@@ -19,8 +19,10 @@ As of Ono 0.6.3 the whole management surface runs.
 | `get assistant`, `get finding`, `ask assistant` | typed, and empty: no assistant package exists yet, so `ask assistant` refuses by name |
 
 The outputs on this page come from the example package the workspace builds
-(`kuang-example-plugin`, a WebAssembly component installed as `dev.example.echo`), run against the
-0.6.2 binary. The first real-world package is the Kubernetes provider, which lives in its own
+(`kuang-example-plugin`, a WebAssembly component installed as `dev.example.echo`). They were first
+recorded with the 0.6.2 binary; the record shapes and the error reports are those of 0.8.0, and the
+refusals that need no running component were recorded again with 0.8.0. The first real-world
+package is the Kubernetes provider, which lives in its own
 repository and documents itself in its own wiki:
 [ono-sendai-kubernetes wiki](https://github.com/godspeed-you/ono-sendai-kubernetes/wiki).
 
@@ -29,7 +31,7 @@ repository and documents itself in its own wiki:
 Since v0.4.3 the whole ceremony is a reference — a short name a catalog knows, or a directory:
 
 ```text
-local://~ > install plugin path:/home/william/.cache/wiki-work/a1/src/dev.example.echo
+local://~ > install plugin path:/home/operator/src/dev.example.echo
 
 Echo 0.1.0
 Publisher: dev.example
@@ -45,7 +47,7 @@ Install with recommended access? [Y/n/details] y
 Installed echo 0.1.0
 Ready to use.
 TARGET                                 OPERATION           STATUS   CHANGED  DURATION
-ono.plugin/1[dev.example.echo, 0.1.0]  ono.plugin.install  success  true        4.39s
+ono.plugin/2[dev.example.echo, 0.1.0]  ono.plugin.install  success  true        4.39s
 local://~ > get echo-item --count 3 | to json
 [1,2,3]
 ```
@@ -54,6 +56,12 @@ A package with more to ask shows more: the recommended access in plain words, wh
 only when needed* (a login helper, say, asked about at first use for that one program), and what
 is *not granted* at all — changing an external system is a permission you enable deliberately.
 `details` shows every capability, scope, enforcement and duration under the plain words.
+
+Everything in that dialogue that the package wrote — its name, its publisher, the titles of its
+permissions — is drawn inert *(new in v0.7)*: a control character or an invisible format
+character shows as a visible escape, every value is one visible line cut to the terminal's width,
+and the package's name is a display name. A package cannot forge a line of the install or consent
+dialogue, by a newline or by padding to the width so that it wraps.
 
 A short name resolves through the catalogs the host knows — the built-in bootstrap catalog and
 any operator catalog under `~/.config/ono/kuang/catalogs/` or `/etc/ono/kuang/catalogs/` — to a
@@ -74,7 +82,11 @@ preferred over a fetch, an installed package keeps the lineage it came through u
 `--source system|catalog|local`, the same version with different contents from two places is
 refused (`plugin.source_conflict`), and `inspect plugin <name>` shows the origin and whether it is
 still there. `apt upgrade` of a system copy changes a candidate and never the package you are
-running, until you install it again.
+running, until you install it again. An operator catalog may name `certificate_authorities` —
+PEM files, absolute or relative to the catalog file — and that catalog's HTTPS artifacts are then
+verified against them in place of the public roots *(new in v0.6.5)*; the built-in catalog, or a
+catalog of unknown origin, naming one is refused as `package.invalid`, and a named file that
+cannot be read refuses the fetch with `plugin.catalog_unavailable`.
 
 The design is ADR-0600 through ADR-0607 in the core repository, and the specifications are
 `docs/specs/kuang11/kuang11-plugin-installation-permissions-spec.md` and its acquisition addendum
@@ -132,33 +144,44 @@ ID                VERSION  STATE      TRUST  JOBS  MEMORY
 dev.example.echo  0.1.0    installed  local     0    null
 ```
 
-Those are `ono.plugin/1` records — `get plugin | where state == "loaded" | count` is an
+Those are `ono.plugin/2` records — `get plugin | where state == "loaded" | count` is an
 ordinary pipeline, and `to json` shows the rest:
 
 ```text
 local://~ > get plugin | to json
-[{"id":"dev.example.echo","name":"echo","version":"0.1.0","publisher":"dev.example","state":"installed","trust":"local","isolation":"isolated-component","execution_tier":"wasm","roles":["provider"],"enabled":true,"readiness":"ready","active_version":true,"source":"path:/home/william/.cache/wiki-work/a1/src/dev.example.echo","integrity":"sha256:95031374139178b7ebd4a1519498e134e835e83172fb2f6b918b234804bccdee","kuang_api":">=11.1 <12","jobs":0,"memory":null,"state_usage":null,"degraded_reason":null,"quarantine_reason":null,"installed_at":"2026-10-05T07:00:48.708418702Z","loaded_at":null,"restart_count":0,"last_error":null}]
+[{"id":"dev.example.echo","name":"echo","version":"0.1.0","publisher":"dev.example","state":"installed","trust":"local","execution_tier":"wasm","roles":["provider"],"enabled":true,"readiness":"ready","active_version":true,"source":"path:/home/operator/src/dev.example.echo","integrity":"sha256:95031374139178b7ebd4a1519498e134e835e83172fb2f6b918b234804bccdee","kuang_api":">=11.1 <12","jobs":0,"memory":null,"cpu_time":null,"state_usage":null,"degraded_reason":null,"quarantine_reason":null,"installed_at":"2026-10-05T07:00:48.708418702Z","loaded_at":null,"restart_count":0,"last_error":null}]
 ```
 
-`isolation` is what kind of thing the artifact is — `trusted-native`, `isolated-component`,
-`remote-service` — and `execution_tier` is the named tier a loaded instance runs in:
-`native-confined` for an executable, `wasm` for a component. `MEMORY` stays `null` in this table,
-loaded or not; `inspect plugin` carries the instance's `memory_current` and its `memory_limit`,
-and has no CPU figure yet (#222).
+`execution_tier` is the one field naming what an instance runs in: `native-confined` for an
+executable, `wasm` for a component, `core-built-in` for a package of declarations the shell carries out
+itself, such as the SDK's adapter example `dev.example.users`.
+Since v0.6.5 the record is `ono.plugin/2` (ADR-0996): the older `isolation` field is gone, and the
+manifest's own word is `inspect plugin <id> | select manifest` (`runtime.kind`). The same release
+filled in the figures: `memory` is the loaded instance's measured allocation, `cpu_time` is new
+(null for a component, whose engine keeps no per-instance CPU account, and for a package with no
+instance), and `jobs` counts the invocations running in the instance (ADR-0997, ADR-0998).
+`inspect plugin` adds the instance's `memory_current` and its `memory_limit`.
 
 A directory whose manifest does not validate is reported, never silently skipped — an installed
 package that cannot load is a fact about your machine:
 
 ```text
 local://~ > get plugin
-ono: Ono-Sendai-E0403 /home/me/.config/ono/plugins/dev.example.broken holds a package that does not validate: package.invalid: not a valid kuang-package/1 manifest: missing field `package`
-  `verify plugin <reference>` reports which rule failed (spec §31.7)
+ono: error: Ono-Sendai-E0403 provider.schema_violation /home/operator/.config/ono/plugins/dev.example.broken holds a package that does not validate: package.invalid: not a valid kuang-package/1 manifest: missing field `package`
+  the same error for 1 more value
+  help: `verify plugin <reference>` reports which rule failed (spec §31.7)
 ID                VERSION  STATE      TRUST  JOBS  MEMORY
 dev.example.echo  0.1.0    installed  local     0    null
 ```
 
 Package ids are reverse-DNS and must begin with the publisher; nothing outside the project may
-claim `ono.*`, and the check happens before a single byte of the package runs.
+claim `ono.*`, and the check happens before a single byte of the package runs. The same
+registration refuses a command whose declared risk sits below what its capabilities can do
+*(new in v0.6.5)*: a command needing a `mutate` capability (`network.connect`, `process.exec`,
+`process.signal`, `provider.mutate`, `state.persist`, `secret.use`, `relation.write`,
+`history.write`) must say `risk: mutate` or higher, one needing `filesystem.write` must say
+`risk: destructive`, and a declaration that does not is `package.invalid` — reported by
+`get plugin`, absent from `get command`. The fix is one `risk:` line.
 
 ## Verify, inspect, find — without running anything
 
@@ -250,9 +273,9 @@ where each hit came from; `--source system|catalog|local` narrows to one kind, a
 local://~ > find plugin kubernetes
 NAME        ID           VERSION  TRUST    SOURCE_KIND   SOURCE        INSTALLED
 kubernetes  io.githu...  0.2.0    unknown  catalog-n...  git:https...  false
-local://~ > find plugin echo --source path:/home/william/.cache/wiki-work/a1/src
+local://~ > find plugin echo --source path:/home/operator/src
 NAME  ID                VERSION  TRUST  SOURCE_KIND  SOURCE            INSTALLED
-echo  dev.example.echo  0.1.0    local  local-path   path:/home/wi...  false
+echo  dev.example.echo  0.1.0    local  local-path   path:/home/op...  false
 ```
 
 The first hit comes from the bootstrap catalog compiled into the shell.
@@ -260,12 +283,12 @@ The first hit comes from the bootstrap catalog compiled into the shell.
 ## Installing from a path, in a script
 
 ```text
-local://~ > install plugin path:/home/william/.cache/wiki-work/a1/src/dev.example.echo
-ono: Ono-Sendai-E0701 safety.confirmation_required installing `dev.example.echo` 0.1.0 from path:/home/william/.cache/wiki-work/a1/src/dev.example.echo needs the install plan confirmed
-  nothing was written. Write `--confirm` to accept the plan non-interactively (spec §17.4, §31.9); `--access <profile>` selects the access it confirms
-local://~ > install plugin path:/home/william/.cache/wiki-work/a1/src/dev.example.echo --confirm
+local://~ > install plugin path:/home/operator/src/dev.example.echo
+ono: error: Ono-Sendai-E0701 safety.confirmation_required installing `dev.example.echo` 0.1.0 from path:/home/operator/src/dev.example.echo needs the install plan confirmed
+  help: nothing was written. Write `--confirm` to accept the plan non-interactively (spec §17.4, §31.9); `--access <profile>` selects the access it confirms
+local://~ > install plugin path:/home/operator/src/dev.example.echo --confirm
 TARGET                            OPERATION           STATUS   CHANGED  DURATION
-ono.plugin/1[dev.example.echo...  ono.plugin.install  success  true        498ms
+ono.plugin/2[dev.example.echo...  ono.plugin.install  success  true        498ms
 ```
 
 The refusal carries the plan as data, so a script can read what it would have accepted.
@@ -274,7 +297,7 @@ mutation needs `--access <profile> --confirm`; a destructive permission is never
 a person, and no flag changes that. `remove plugin <ref>` is the same shape in reverse, one
 `ActionResult` row, and takes the package's permission decisions with it.
 
-## Components are compiled once, at install *(v0.6.2; again after v0.6.3)*
+## Components are compiled once, at install *(v0.6.2; again after v0.6.3, v0.6.4, v0.6.6 and v0.7.1)*
 
 A `wasm-component` package ships `runtime/component.wasm` — WebAssembly, portable. What the shell
 runs is the engine's native form of it, and since v0.6.2 `ono` carries the WebAssembly runtime and
@@ -293,14 +316,18 @@ refusal names the exact command:
 
 ```text
 local://~ > load plugin dev.example.echo
-ono: Ono-Sendai-K11105 load.component_not_compiled the component of `dev.example.echo` (/home/william/.cache/wiki-work/a1/cfg/ono/plugins/dev.example.echo/runtime/echo.wasm) has not been compiled for this shell (no artifact in `/home/william/.cache/wiki-work/a1/cache/ono/kuang/compiled` or `/usr/lib/ono-sendai/kuang-compiled`); run `kuang-compile /home/william/.cache/wiki-work/a1/cfg/ono/plugins/dev.example.echo/runtime/echo.wasm`
-  `kuang-compile` compiles a component once, for this engine release and this architecture (ADR-0914, ADR-0916); `install plugin` runs it, and an engine upgrade or a changed component needs it again
+ono: error: Ono-Sendai-K11105 load.component_not_compiled the component of `dev.example.echo` (/home/operator/.config/ono/plugins/dev.example.echo/runtime/echo.wasm) has not been compiled for this shell (no artifact in `/home/operator/.cache/ono/kuang/compiled` or `/usr/lib/ono-sendai/kuang-compiled`); run `kuang-compile /home/operator/.config/ono/plugins/dev.example.echo/runtime/echo.wasm`
+  help: `kuang-compile` compiles a component once, for this engine release and this architecture (ADR-0914, ADR-0916); `install plugin` runs it, and an engine upgrade or a changed component needs it again
 ```
 
 ```bash
-$ kuang-compile /home/william/.cache/wiki-work/a1/cfg/ono/plugins/dev.example.echo/runtime/echo.wasm
-/home/william/.cache/wiki-work/a1/cache/ono/kuang/compiled/4b9b43e92ff743218fdb91506bd9bbd499afab38bab2512946cda0b57562d01a.cwasm
+$ kuang-compile /home/operator/.config/ono/plugins/dev.example.echo/runtime/echo.wasm
+/home/operator/.cache/ono/kuang/compiled/4b9b43e92ff743218fdb91506bd9bbd499afab38bab2512946cda0b57562d01a.cwasm
 ```
+
+After an engine upgrade the same refusal reads `has a compiled artifact this shell's engine
+(…) refuses`, with `reason: incompatible` in its metadata, and names the same command.
+`kuang-compile --help` names the engine it compiles for — `wasmtime 48.0.11 on x86_64` in 0.8.0.
 
 Running it twice is harmless. The rules that keep this honest, because what the shell maps is
 native code:
@@ -308,7 +335,9 @@ native code:
 - an artifact is keyed on the **exact wasmtime release** and the architecture — every engine
   upgrade, patch releases included, asks for the command once (`reason: incompatible`); an Ono
   upgrade that keeps the engine keeps the artifacts. v0.6.3 moved from wasmtime 47.0.4 to
-  48.0.5, so the upgrade to it asks once per component;
+  48.0.5, v0.6.4 to 48.0.8, v0.6.6 to 48.0.10 and v0.7.1 to 48.0.11, each for security
+  advisories, so the upgrade to each of them asks once per component; v0.6.5, v0.7.0 and v0.8.0
+  kept the engine, and a component compiled for v0.7.1 loads in v0.8.0 unchanged;
 - an artifact, its store, or any directory above them that another user could write is refused
   as `untrusted` and never loaded; a symbolic link from the store down is refused too;
 - an artifact you may not read is `unreadable`, and `kuang-compile` does not fix that — the
@@ -316,7 +345,8 @@ native code:
 - the store follows the session's environment: after `set env XDG_CACHE_HOME = …`, `load`,
   `inspect` and `install` use the store it names.
 
-`docs/MIGRATION.md` §10 in the repository has the full list.
+`docs/MIGRATION.md` §10 in the repository has the full list, and §14, §16 and §18 the three
+recompiles since.
 
 ## Loading negotiates first
 
@@ -341,9 +371,13 @@ a component, as above. `unload plugin <id>` withdraws the runtime and its contri
 local://~ > set plugin dev.example.echo --enabled false | select status | to json
 [{"status":"success"}]
 local://~ > load plugin dev.example.echo
-ono: Ono-Sendai-E0702 safety.policy_denied `dev.example.echo` is disabled and is not loaded
-  `set plugin dev.example.echo --enabled true` makes it eligible again (spec §31.3)
+ono: error: Ono-Sendai-E0702 safety.policy_denied `dev.example.echo` is disabled and is not loaded
+  help: `set plugin dev.example.echo --enabled true` makes it eligible again (spec §31.3)
 ```
+
+A launch the kernel refuses before the first confinement control is in place names why *(new in
+v0.6.5)*: `… was not started because the spawn failed before <control> could be installed:
+Permission denied (os error 13)`.
 
 ## Contributed commands are in the registry
 
@@ -389,13 +423,87 @@ A namespace nothing has loaded is a structured refusal:
 
 ```text
 local://~ > echo:emit --count 3
-ono: Ono-Sendai-E0101 resolve.command_not_found unknown namespace `echo`
-  the namespaces are `ono:`, `exec:`, `fn:` and a loaded package's name (ADR-0011, spec §31.22)
+ono: error: Ono-Sendai-E0101 resolve.command_not_found unknown namespace `echo`
+  help: the namespaces are `ono:`, `exec:`, `fn:` and a loaded package's name (ADR-0011, spec §31.22)
 ```
 
 Commands a package answers only at its handshake, without declaring them, are listed by `load`
 (`answerable, not spellable: …`) and reachable through the namespace alone. A package that
 declares a contribution which would shadow one core already provides is told so by name.
+
+### A destructive command is confirmed *(new in v0.6.5)*
+
+A contributed command's declared risk is enforced (ADR-1001). One declared `risk: destructive`
+needs `--confirm` on every run — at a terminal, in a script and in a background job alike —
+exactly as Ono's own `protect` or `stop socket` does. Without it the run is refused with
+`safety.confirmation_required` before the package is loaded or sent anything:
+`` `<spelling>` is destructive and was not confirmed ``, with the help "nothing was changed.
+Write `<spelling> --confirm` to act". Nothing prompts. `--confirm` counts wherever it is
+written on the line, and takes the next word only when that word is `true` or `false`, so
+`remove echo-record --confirm r1` confirms and binds `r1` to the selector. `help` and completion
+offer the flag. A `risk: mutate` command asks for nothing.
+
+The risk a package declares is a floor the host checks: a command cannot declare less than its
+capabilities can do (see above), a declaration the package makes only in its handshake is checked
+the same way when the command is invoked, and where a command is declared on disk and in the
+handshake the stronger declaration decides its confirmation. A host call that needs a
+`destructive` capability — `recovery.restore` today — belongs to the command that declared it
+(ADR-1022): the broker refuses it with `capability.denied`, `reason: undeclared-by-command`, unless
+every invocation open in the instance is a command that declared the capability.
+
+The Kubernetes provider's `remove k8s-resource` is `risk: destructive`, so even its default
+server dry run reads `remove k8s-resource --context prod --kind ConfigMap --name stale --confirm`.
+
+### How a package's answer arrives
+
+- **A stream carries the whole answer** *(v0.6.5)*. A contributed command or target whose package
+  answers `cancelled` without having been cancelled ends with `stream.cancelled` and status 1,
+  after the values it sent.
+- **A bounded contributed target streams** *(v0.6.5)*: `get <target> | take N` returns on the Nth
+  value and stops the package; a failure after some values fails the command, with the values that
+  arrived standing beside the error.
+- **`watch <contributed target>` refuses** with `provider.unsupported` and names `get <target>`
+  of an unbounded target as the live read a package has (ADR-1013).
+- **A package's waits are bounded** *(v0.7.1)*: `streams.next` waits at most the call deadline
+  (5 s by default), and `unload plugin` returns within two seconds, a busy instance ending after
+  its current call.
+
+## Packages in jobs, and a busy instance *(v0.6.5)*
+
+A background job runs a package in the session's own instance, the one `get plugin` lists
+(ADR-0995). The audit trail holds one `lifecycle.load` and one `lifecycle.unload` per instance,
+and `unload`, `disable`, `remove`, a reload and the session's end all record the unload. A job and
+the shell that reach a package at the same moment share one instance, loaded once (ADR-1026). A
+package's `context.get` inside a job answers where the session stands now, which can differ from
+the job's start directory.
+
+- **`kill %N` and Ctrl-C cancel an invocation.** A job blocked on a contributed command or target
+  ends on `kill %N`, and Ctrl-C ends a contributed command read in the foreground; the line ends
+  as interrupted (130) and the instance stays loaded (ADR-0998).
+- **An invocation beyond the package's concurrency ceiling waits for a slot** (ADR-1027). It runs
+  when an invocation of the instance ends; after ten seconds without a free slot it is refused
+  with `runtime.concurrency_limit` (K11207), naming the invocations that hold the slots, and
+  Ctrl-C ends the wait. The bound is no setting; `take`, `let xs = (get …)` or a higher
+  `max_concurrent_invocations` in the manifest avoid the wait.
+- **A just-in-time permission is asked of the evaluator that invoked** (ADR-1023). A background
+  job asks nobody and gets `permission.required` with the remedy; the foreground at a terminal is
+  asked, also in an instance a job loaded.
+- **A view belongs to its invocation** (ADR-0991, ADR-1028). A package built with
+  `ono-kuang-sdk` 0.6.5 or later names the invocation when it opens a view. One built with an
+  earlier SDK is accepted while one invocation is open in the instance and refused with
+  `view.protocol_error` while several are; the refusal names both remedies — rebuild with the
+  SDK, or declare `runtime.max_concurrent_invocations: 1` in the manifest.
+
+## A package's views
+
+A package's lens — the constrained view tree of the KUANG/11 view contract — is drawn through the
+host's own renderer *(new in v0.7)*, the one ordinary output uses, and its text is inert like any
+other value from outside. A horizontal `Split` stacks its panes; under `--plain` a lens mounts and
+reads keys and appends each frame as plain lines; a package's table at a narrow terminal keeps its
+first column and names the columns it leaves out. The view contract itself is unchanged. In
+[The Deck](The-Deck) *(new in v0.8)* a package's view opens in the result area with its own keys,
+and hears `focus` and `blur` when the keyboard moves to it and away — event kinds the protocol
+always named, so a package that ignores unknown events needs no change.
 
 ## The lifecycle, and why it has four words
 
@@ -445,19 +553,27 @@ refuses stops the launch with `plugin.confinement_failed` (K11801) and never goe
 | `cpu_budget: background` | a nice level — `"cpu_class":"background","nice":10` |
 | — | bounded descriptors and file size, no core dumps |
 | — | its own session, and `NO_NEW_PRIVS` |
-| — | a private working directory: `…/kuang/dev.example.echo/work` |
+| — | a private working directory: `~/.local/state/ono/kuang/dev.example.echo/work` |
 | — | an environment built from nothing but `PATH`, `HOME`, `LC_ALL` and `TZ` |
 
 That last row is the one to appreciate: **the shell's environment is not a side channel into a
 package.** A component goes further and receives no environment at all — the example's
 `echo:environment` answers `[]`.
 
+The working directory is the package's own *(v0.7.1, ADR-1410)*. A program a package runs through
+`process.exec` runs there too, with `HOME` pointing at it (it used to be
+`$TMPDIR/ono-kuang-exec/<id>`), so `process.exec` needs a state directory (`XDG_STATE_HOME` or
+`HOME`). The directory is refused when it is a symbolic link, belongs to another user, or others
+may write it — group write is allowed only for the user's own private group — with
+`plugin.confinement_failed` (`control=working_directory`) or `io.permission_denied`; inspect it,
+then remove it or `chmod 700` it.
+
 Reaching a ceiling ends **the instance**, not the shell:
 
 ```text
 local://~ > echo:hog --mib 512 | count
-ono: Ono-Sendai-K11203 runtime.memory_limit the component reached its memory ceiling of 67108864 bytes and ended
-  `runtime.memory_max` in the package's manifest declares the ceiling; the host caps it and never raises it
+ono: error: Ono-Sendai-K11203 runtime.memory_limit the component reached its memory ceiling of 67108864 bytes and ended
+  help: `runtime.memory_max` in the package's manifest declares the ceiling; the host caps it and never raises it
 local://~ > get plugin | select state | to json
 [{"state":"enabled"}]
 ```
@@ -468,6 +584,10 @@ local://~ > get plugin | select state | to json
 local://~ > inspect plugin echo | select memory_limit memory_current cpu_time | to json
 [{"memory_limit":67108864,"memory_current":1703936,"cpu_time":null}]
 ```
+
+Since v0.7.1 a component's memory ceiling bounds all its memories and its tables together
+(16 bytes per table element), and a component may create at most 256 core instances, 16 memories
+and 64 tables (ADR-1435).
 
 Filesystem and network access are `broker` — when the package asks *Ono*, the broker decides, and
 a call outside a granted scope is refused and audited. For a native package that is a boundary
@@ -524,6 +644,12 @@ cannot be asked; it gets `permission.required` (K11304) with the `set permission
 programs=…` line that would allow it, and nothing was assumed. A denial by a person is
 `permission.denied` (K11305), leading with the permission and naming the elevation.
 
+**An answer grants exactly the values it showed** *(v0.7.1, ADR-1411)*. A path is stored as a
+literal, never as a pattern, and a request whose name — a host, a secret, a program — carries one
+of `*?[]{}` is refused with `permission.required` without a prompt. Grants an earlier release
+stored with `always` keep their values as they were: review `get capability --plugin <id>` for
+entries with pattern characters and revoke what is wider than you meant.
+
 **Upgrades re-consent only for the delta.** A new version that asks for the same permissions is
 an update; one that adds a permission or widens a scope shows exactly that, and a script that did
 not name the widening is refused with it in the message.
@@ -576,8 +702,8 @@ Revoking is immediate, and the next call is the broker saying no, with its own c
 local://~ > revoke capability clock.read --plugin dev.example.echo | select status | to json
 [{"status":"success"}]
 local://~ > echo:clock
-ono: Ono-Sendai-K11301 capability.denied `clock.read` is not granted: denied by operator policy
-  `get capability --plugin <id>` shows what the package holds
+ono: error: Ono-Sendai-K11301 capability.denied `clock.read` is not granted: denied by operator policy
+  help: `get capability --plugin <id>` shows what the package holds
 ```
 
 Revoking a grant that a permission minted records the permission as denied, so it does not come
@@ -597,7 +723,17 @@ local://~ > get capability --plugin dev.example.echo | select capability scope d
 
 A new session reads it back with `"source":"user-policy"`. A scope key the
 capability does not support is `E0202`; a malformed one is `E0201`. **A scope that cannot be
-enforced is never offered** — which is what keeps the vocabulary from becoming decoration.
+enforced is never offered** — which is what keeps the vocabulary from becoming decoration. A
+brokered `filesystem.read` reads regular files only, and refuses a FIFO or a device with
+`provider.unsupported` *(v0.7.1)*.
+
+The trail itself is bounded *(v0.7.1, ADR-1437)*. One instance may add 1,000 records with
+`audit.log` and 1,000 with `audit.event`, each at most 16 KiB, and the next is refused with
+`resource.item_limit` or `resource.byte_limit`. In a broker record, a part the package chose — a
+scope, a target, error metadata — larger than 1 KiB is stored as
+`{"truncated":true,"bytes":N,"head":…}`; one instance's trail keeps its newest 10,000 records in
+memory, and an `audit.dropped` record says how many it let go. `audit.jsonl` is moved aside at
+16 MiB, and three earlier generations are kept, `audit.jsonl.1` to `audit.jsonl.3`.
 
 ## Packages can extend the geography
 
@@ -615,6 +751,30 @@ capability. The rules the acceptance suite pins:
 - The edge carries a confidence and never claims to have been observed exactly.
 - **Both ends must be places the host can already resolve.** A package asserts an edge; it never
   creates a place, and it cannot create untraceable truth.
+
+v0.6.5 filled in the rest of the geography a package can declare:
+
+- **A relation shape may carry a name and a cost** (ADR-1006):
+  `<from>-><to>[; name=<word>][; cost=<cheap|normal|expensive|privileged|remote>]`. A package
+  that uses either needs v0.6.5 or later; an older host refuses it at load.
+- **A relation may lead into another package's kind of place.** A shape naming another package's
+  schema loads and waits for that kind, and `follow` loads the installed package that contributes
+  it (ADR-1008). Unloading a package withdraws its relations, and a reload declares them anew.
+- **A schema may declare its `scope`** (ADR-1009): `scope: [<field>, …]` in a package's own
+  schema document makes its places report a `plugin:` scope —
+  `plugin:cluster=kind-ono/namespace=shop` — and movement between two such scopes records
+  `scope_crossing`.
+- **Spatial words load an installed package** (ADR-1005, ADR-1021): `find place --role`,
+  `find place --type`, `jump <kind>/<key>` and `jump @<pin>` load the package whose on-disk
+  declarations name that role or kind, so a `lifecycle.load` can appear in the trail without a
+  contributed command. A pin whose kind no installed package contributes is reported by
+  `jump @<pin>` and removed by `unpin <name>`, and the rest of the pin store keeps working.
+- **`find place` says when it stopped at its bound**, on the diagnostic stream, after reading
+  1024 objects from one contributed target (ADR-1007).
+- **The host keeps a package's edges** through `relations.contribute` (#203): for the session,
+  along the package's own declared relations, at most 1024 per package and 4096 bytes per edge;
+  a larger edge is `resource.item_limit` and nothing of that call is kept (ADR-1031).
+  `relations.query` reads them back as `inferred`.
 
 The v0.3 external command adapters compose with this the same way: the loopback interface seen
 natively and through `ip link` is **one place**, keeping both sources on the record.
@@ -638,7 +798,7 @@ providers:
     name: Local echo
     kind: local
     location: workstation
-    command: [/home/william/.cache/wiki-work/a1/tree/bin/echo-model]
+    command: [/home/operator/bin/echo-model]
     context_window: 4096
     data_policy: local-only
   - id: absent
@@ -671,8 +831,8 @@ local://~ > get assistant | to json; get finding | to json
 []
 []
 local://~ > ask assistant nobody "hello"
-ono: Ono-Sendai-E0102 resolve.target_not_found no loaded assistant answers to `nobody`
-  `get assistant` lists the loaded assistants (spec §31.42)
+ono: error: Ono-Sendai-E0102 resolve.target_not_found no loaded assistant answers to `nobody`
+  help: `get assistant` lists the loaded assistants (spec §31.42)
 ```
 
 Native assistance is the v0.10 specification, written and not built. The design rule worth
@@ -691,32 +851,39 @@ installed packages under `$ONO_PLUGIN_PATH`, so scratch values give you a clean 
 
 ```bash
 export ONO_PLUGIN_PATH=~/scratch/plugins XDG_CONFIG_HOME=~/scratch/cfg XDG_STATE_HOME=~/scratch/state XDG_CACHE_HOME=~/scratch/cache
-ono -c 'install plugin path:/home/me/src/dev.example.echo --confirm'
+ono -c 'install plugin path:/home/operator/src/dev.example.echo --confirm'
 ono -c 'get plugin; get permission echo --all'
 ono -c 'verify plugin echo | to json'
 ```
 
-The first real package is the Kubernetes provider. The bootstrap catalog compiled into Ono 0.6.3
+The first real package is the Kubernetes provider. The bootstrap catalog compiled into Ono 0.8.0
 still names its v0.2.0 release; newer releases — v0.2.3 is current — are on the
 [provider's release page](https://github.com/godspeed-you/ono-sendai-kubernetes/releases), and
 `install plugin kubernetes` resolves it from a system package your distribution installed
 (`ono-plugin-kubernetes`), from the package cache, or from a source directory. Setting it up and
 working inside a cluster is documented in the provider's own wiki:
-[ono-sendai-kubernetes wiki](https://github.com/godspeed-you/ono-sendai-kubernetes/wiki).
+[ono-sendai-kubernetes wiki](https://github.com/godspeed-you/ono-sendai-kubernetes/wiki). Since
+Ono 0.6.5 its `remove k8s-resource` needs `--confirm`, for the default server dry run as well as
+for the real deletion (`--dry_run false --confirm`).
 
 ## What is still shallow
 
-- **Three host services refuse.** A package asking the host to contribute relations through the
-  host API, to append an attributed history entry, or to request a secret gets
-  `provider.unavailable`: there is no store behind them yet (#203). The other host API domains —
-  objects, schemas, context, views, streams, network, process, models — answer.
+- **No secret store.** `secrets.request` answers `provider.unavailable` and issues no handle:
+  the shell keeps no secret store, the environment is never read for one, and no host call this
+  build serves would consume a handle (ADR-1016). The other two services that refused until
+  v0.6.5 answer (#203): `relations.contribute` (above), and `history.append`, which keeps a
+  package's entry in `~/.local/state/ono/history-packages/<package-id>.jsonl`, apart from the
+  operator's history — the prompt never recalls it, and `history.query` returns every entry with
+  its `package` (ADR-1015). The other host API domains — objects, schemas, context, views,
+  streams, network, process, models — answer.
 - **`native-isolated` is not built**: no kernel isolation for a native package (see above).
-- **No CPU figure for an instance**, and `get plugin`'s `MEMORY` column stays `null`;
-  `inspect plugin` has `memory_current` (#222).
-- **A contributed command's declared risk is not enforced** — a mutating capability brings no
-  risk class, and `destructive` brings no confirmation (#156).
-- **`ono.plugin/1` carries both `isolation` and `execution_tier`** for overlapping questions
-  (#199).
+- **No CPU figure for a component.** `cpu_time` stays null for a `wasm` instance, because the
+  engine keeps no per-instance CPU account, and a component has no CPU ceiling (ADR-0997).
+- **Two restrictions fail closed until a host call names its invocation**: a `recovery.restore`
+  beside an invocation that did not declare it, and a foreground permission question while a
+  job's invocation is open in the same instance (ADR-1022, ADR-1023).
+- **`watch` of a contributed target refuses** until an event vocabulary for contributed targets
+  is decided (ADR-1013).
 - On-disk plugin **state migrations** and a binary frame encoding are not built.
 
 The project's own board carries all of it. See

@@ -68,7 +68,13 @@ local://~ > get process --tree | take 1
 
 Anywhere else — a pipe, a file, `to json` — it stays the stream of roots with their `children`,
 so a script reads the same records as before. `trace process` draws the relations around one
-process instead.
+process instead. A tree nests at most 256 levels *(v0.7.1, ADR-1429)*: in a longer chain of
+parents, every 256th process continues as a root of its own, carrying the key `cut_at_depth` with
+the depth it really has; its `ppid` still names its parent, and every process is in the answer
+exactly once.
+
+A process whose name is not valid UTF-8 is listed with U+FFFD in place of the bytes that do not
+decode *(v0.7.1, ADR-1427)*, where such a process used to be missing from the table.
 
 ### The CPU column names the window it is a share over
 
@@ -139,6 +145,39 @@ sockets    io.permission_denied: /proc/1/fd: Permission denied (os error 13)
 The object may also arrive through the pipeline — `get process 1 | inspect process` — and a
 pid nothing answers to is `io.not_found` (E0301) with exit status 1. The generic `inspect` is
 still the one that shows provenance field by field.
+
+`service` and `container` are read from the process's control group, and since v0.7.1 they
+follow what systemd delegated (ADR-1443). A process anywhere below a user's own service manager
+belongs to `user@<uid>.service` — the unit the system manager knows — whatever the user named the
+groups below it:
+
+```text
+local://~ > get process | where name == "pipewire" | select pid name service
+ PID  NAME      SERVICE
+5505  pipewire  user@1000.service
+5550  pipewire  user@1000.service
+```
+
+A container is named only where an engine puts its id in the path, so **a rootless container's
+processes have `container = null`**, and the map composes no membership for them; `get container`
+still lists the containers, and `cgroup` and `user` say where such a process runs.
+
+### Around a process: cgroups, namespaces, the kernel
+
+Three targets answer the questions a process record points at *(new in v0.6.4)*. `get cgroup`
+lists the control groups by path, `get namespace` the namespaces with their type and how many
+processes share each, and `get kernel` the machine they all run on — release, architecture, boot
+time, uptime and `memory_total`:
+
+```text
+local://~ > get kernel | select release architecture memory_total uptime
+RELEASE           ARCHITECTURE  MEMORY_TOTAL   UPTIME
+7.0.0-44-generic  x86_64           60.79 GiB  23h 02m
+```
+
+A control group is called by its path and never answers to a unit's name, so
+`enter <unit>.service` means the service. [Spatial Navigation](Spatial-Navigation) shows them as
+places, and [Context and Navigation](Context-and-Navigation) reads `get kernel` across a link.
 
 ## Stopping and killing
 
@@ -272,22 +311,26 @@ process/1 systemd
 
 Parents, children, open files, sockets, cgroup, service — assembled from `/proc/<pid>/fd`, the
 socket inode table and friends. Options `--depth <int>` and `--relations <list>` narrow it.
-Cycles are marked `(already shown)` rather than looping.
+Cycles are marked `(already shown)` and the walk moves on. Since v0.6.4 the tree is read from the
+kernel's own children lists and the provider is asked for exactly those pids (ADR-0986); with
+2,330 processes, `trace process <pid> --depth 1` went from 0.47 s to 0.11 s.
 
 `trace process 1 | view tree` gives you the same graph with arrow keys. More in
 [Trace and the Graph](Trace-and-the-Graph).
 
 ## Jobs
 
-`get job` answers the session's jobs as `ono.job/1` records — backgrounded external pipelines
-and detached native ones alike:
+Every backgrounded line is a job, and since v0.6.4 every job runs on an evaluator of its own,
+native-only lines included (ADR-0958): its scope, its redirections, its failures and its status
+are what the same line would have in the foreground. `get job` answers the session's jobs as
+`ono.job/1` records:
 
 ```text
 local://~ > sleep 5 &
 [%1]
 local://~ > get job
-ID  STATE    KIND      COMMAND           STARTED
- 1  running  external  /usr/bin/sleep 5  2026-10-05 08:58:30 +02:00
+ID  STATE    EXIT_STATUS  KIND      COMMAND           STARTED
+ 1  running         null  external  /usr/bin/sleep 5  2026-12-06 14:21:31 +01:00
 
 local://~ > watch process --every 200ms &
 [%2]
@@ -302,10 +345,23 @@ Each record carries `id`, `kind`, `state`, `command`, `started`, `pids`, `proces
 — `jobs`, `fg`, `bg`, `&`, `kill %N` — is the same table under its Unix names. See
 [Running Unix Programs](Running-Unix-Programs).
 
-Since v0.6.3 a backgrounded line that holds a block, a function call or a program between native
-stages runs with an evaluator of its own (ADR-0952). It is a `native` job like the others: listed
-by `jobs` and `get job`, collected with its output and status by `fg %N`, ended by `kill %N`
-with its children reaped. It never reads the terminal, and what it rebinds stays inside it:
+A job that failed says so *(new in v0.7)* — `failed` in `jobs` and in `get job`, and in words in
+the prompt, `+3 (1 stopped, 1 failed)` — until `fg %N` collects it with its error and status:
+
+```text
+local://~ > get file /no/such/file &
+[%1]
+local://~ > jobs
+[%1] failed (status 1) get file /no/such/file
+local://~ > fg %1
+ono: error: Ono-Sendai-E0301 io.not_found /no/such/file: No such file or directory
+  target: /no/such/file
+```
+
+A backgrounded line that holds a block, a function call or a program between native stages is a
+`native` job like the others (since v0.6.3, ADR-0952): listed by `jobs` and `get job`, collected
+with its output and status by `fg %N`, ended by `kill %N` with its children reaped. It never
+reads the terminal, and what it rebinds stays inside it:
 
 ```text
 local://~ > get process | take 3 | each { @.pid } &
@@ -335,12 +391,35 @@ local://~ > fn go() { cd /etc }
 local://~ > go &
 [%1]
 local://~ > fg %1
-ono: Ono-Sendai-E0201 type.mismatch a background job cannot change the working directory: `cd` would move the shell with it
-  a job runs where it was started; `cd` before backgrounding it, or give the program its directory (`make -C <dir>`, `sh -c 'cd <dir> && …'`) (ADR-0955)
+ono: error: Ono-Sendai-E0201 type.mismatch a background job cannot change the working directory: `cd` would move the shell with it
+  help: a job runs where it was started; `cd` before backgrounding it, or give the program its directory (`make -C <dir>`, `sh -c 'cd <dir> && …'`) (ADR-0955)
 ```
 
-Three rough edges of 0.6.3 are on [What Is Not Built Yet](What-Is-Not-Built-Yet): a bare
-`cd /etc &` runs in the foreground and moves the shell, a bare `fg` can answer
+Four rules keep a job honest *(v0.6.4)*:
+
+- **Relative paths mean the directory the job was started in** (ADR-0957) — an argument, a glob,
+  a redirection, a piped record's path, a program's working directory, a plugin reference —
+  whatever the foreground does with `cd` afterwards.
+- **What a job keeps is bounded** by `limits.command_capture_bytes` (256 MiB by default), as is
+  every collection of a program's output in the foreground. A line whose program writes more than
+  that between two stages, or into a capture, ends with `resource.byte_limit`; raise the setting
+  deliberately for such a line.
+- **`fg %N` waits for the job and shows its values once**, with the status the line ended with,
+  with or without a terminal.
+- **Every job ends with the shell** (ADR-0959). Leaving it — `exit`, end of input, `SIGHUP`,
+  `SIGTERM` — sends each owned process group `SIGTERM`, then `SIGKILL` after one bounded grace
+  period. There is no `disown`; a program meant to outlive the shell belongs to a service manager
+  (`systemd-run --user …`).
+
+A job that is blocked on a KUANG/11 package's command ends on `kill %N` too *(v0.6.5)*, and the
+package stays loaded; see [Plugins](Plugins-KUANG-11). After any program that had the terminal,
+including one an `apply` ran, Ono hands the terminal back with the cursor, the keypad and mouse
+and focus reporting restored before the next prompt *(new in v0.7)*;
+`set terminal sane` restores more, and fails with `io.busy` where the terminal belongs to another
+process group. In [The Deck](The-Deck) *(new in v0.8)* the jobs are one of the side views.
+
+Three rough edges are still there in 0.8.0, and on [What Is Not Built Yet](What-Is-Not-Built-Yet):
+a bare `cd /etc &` runs in the foreground and moves the shell, a bare `fg` can answer
 `there are no jobs` for an evaluator job that `jobs` lists (write `fg %N`), and `bg %N` does not
 find a native job.
 
@@ -385,33 +464,48 @@ get process | where name == "worker" | stop process | where status == failed
 
 ```text
 local://~ > jump process/1; look
-systemd / PC12-Ubuntu   local/process/systemd
+systemd / example   local/process/systemd
 
  exits
-   children       37
+   children       35
    cgroup         1
    user           1
    parent         0
-   namespaces     permission denied — /proc/1/ns/pid: the kernel named no pid na
+   namespaces     permission denied — /proc/1/ns/pid: Permission denied (os e...
    service        0
-   sockets        permission denied — /proc/1/fd: Permission denied (os error 13
-   endpoints      unsupported — no provider answers for the `endpoints` of a Pro
+   sockets        permission denied — /proc/1/fd: Permission denied (os error...
+   endpoints      permission denied — /proc/1/fd: Permission denied (os error...
    container      0
-   files          permission denied — /proc/1/fd: Permission denied (os error 13
+   files          permission denied — /proc/1/fd: Permission denied (os error...
 
- 29 more neighbours not shown — `near` lists them
+ 27 more neighbours not shown — `near` lists them
 ```
 
-(The exit lines are cut at a fixed width. The namespace line in full reads
-`/proc/1/ns/pid: the kernel named no pid namespace for this process` — a namespace link is
-readable only for a process you may inspect.)
+(The exit lines are cut to the width, marked `...`. A namespace link and the descriptor table
+are readable only for a process you may inspect, so for pid 1 an ordinary user reads
+`Permission denied (os error 13)` on both.)
 
-Three separate facts on that screen: `parent 0`, `namespaces permission denied` and
-`endpoints unsupported` mean different things, and none of them is rendered as an empty list.
+Two separate facts on that screen: `parent 0` and `namespaces permission denied` mean different
+things, and neither is rendered as an empty list. `endpoints` read `unsupported` until v0.6.4;
+it now reaches the remote ends of the process's connections, composed from the sockets it holds,
+and a `cgroup` or a namespace is a place of its own (ADR-0971, ADR-0972).
 
-Identity here is a **lifetime descriptor**, not a pid — so a process that exits leaves a
-tombstone, and the process that inherits its pid is a different place. `follow parent`,
-`follow children`, `follow socket :8080` (from a process that holds that socket). See [Spatial Navigation](Spatial-Navigation).
+Identity here is a **lifetime descriptor**: a process that exits leaves a tombstone, and the
+process that inherits its pid is a different place. Since v0.6.4 that identity is keyed on
+`start_ticks`, the kernel's own start time in clock ticks since boot, which `started` is computed
+from and which does not move when the wall clock is stepped (ADR-0969):
+
+```text
+local://~ > get process 1 | select pid name started start_ticks | to json
+[{"pid":1,"name":"systemd","started":"2026-12-05T14:18:54.27Z","start_ticks":27}]
+```
+
+`follow parent`, `follow children`, `follow socket :8080` (from a process that holds that
+socket). A process with a lot of resident memory is pointed out as a `high_memory` landmark, and
+its evidence measures it against the **host's** memory —
+`memory 6.00 GiB, 38% of host memory 16.00 GiB` *(v0.6.4)*; a cgroup's memory limit is not read,
+so inside a container place the share is still of the host. See
+[Spatial Navigation](Spatial-Navigation).
 
 ---
 
