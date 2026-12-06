@@ -17,11 +17,12 @@ in a terminal for a week before you `chsh`.
 
 **Does everything `help` describes actually run?**
 
-Yes. As of Ono 0.6.3 `get command | count` says 222, and every one of them answers with a real
-behaviour. What differs from command to command is *depth* — `trace container` knows only the
-image edge, `watch socket` polls — and a handful of known defects, each named with its issue. See
+Yes. As of Ono 0.8.0 `get command | count` says 229, and every one of them answers with a real
+behaviour. What differs from command to command is *depth* — `watch socket` polls, `enter
+container` narrows what later commands ask for and enters no namespace, the recorder keeps only
+Ono's own actions — and a handful of known defects, each named with its issue. See
 [What Is Not Built Yet](What-Is-Not-Built-Yet) for the honest map. The release's own acceptance
-suite, 274 cases, is green.
+suite, 409 cases, is green.
 
 **What is all this `look` / `enter` / `map` business?**
 
@@ -37,13 +38,21 @@ The bare name now belongs to the spatial command, and util-linux `look(1)` stays
 `exec:look`. `find` was left alone — it is still findutils, and the spatial search is
 `find place`, beside `find file`.
 
+**Is there a full-screen mode?**
+
+Since v0.8, `ono deck`: the result you are looking at, one side view (context, history, help,
+jobs, provenance) and the shell's own command line on one screen. It runs the same commands
+through the same session, and F10 or Alt-Q continues that session at the normal prompt. It is
+opt-in, and it needs a terminal of at least 60×16 with cursor addressing; anywhere else it says why
+in one line and starts the normal shell. The core build has no Deck. See [The Deck](The-Deck).
+
 **What window is `process.cpu` a share over?**
 
 Its own lifetime, and the record says so — `cpu_window` is beside it:
 
 ```text
 local://~ > get process | take 1 | select name cpu cpu_window | to json
-[{"name":"systemd","cpu":0.5958256498305645,"cpu_window":"346158310000000ns"}]
+[{"name":"systemd","cpu":0.26272640086203103,"cpu_window":"85157030000000ns"}]
 ```
 
 A CPU share is a rate, and one procfs read cannot produce an *instantaneous* one — so plain
@@ -58,7 +67,7 @@ It does now:
 ```text
 local://~ > get process --user root | count
 VALUE
-157
+174
 ```
 
 `--user`, `--group`, `--tree` on `get process`, the `find file` options, `get route
@@ -121,8 +130,9 @@ Safer than you would expect, and not because it nags. A bulk mutation over more 
 `safety.confirmation_required` unless you write `--confirm`; a destructive command such as
 `stop socket` or `remove file` on a glob needs `--confirm` in a script; scripts never get a
 prompt, they get the error; and `explain` shows the risk class and privilege before anything
-runs. Every mutation answers with one row per target, and any `failed` row makes the exit
-status 1.
+runs. A plugin's command declared `risk: destructive` needs `--confirm` on every run, at a
+terminal too, exactly as `protect` does *(new in v0.6.5)*. Every mutation answers with one row per
+target, and any `failed` row makes the exit status 1.
 
 For a change you want to read before it happens, `plan` it. `plan remove file …` changes nothing
 and shows what it would touch, what would protect it and what would stay irreversible; `apply`
@@ -132,11 +142,13 @@ whatever newer state it would discard before it discards it. A ZFS or Btrfs snap
 in Ono's own store is the recovery point; a killed process or a served request is never
 recoverable, and the plan says so. See [Changing Things](Changing-Things).
 
-**Why do my errors repeat once per row?**
+**Why does an error say "`the same error for N more values`"?**
 
-Because an error in a predicate is reported per value, along with the identity of the value it
-happened to. Read the first line. On the read side, that same design is what keeps "this
-process exited while I was reading it" from failing the whole pipeline.
+Because an error in a predicate is raised per value, along with the identity of the value it
+happened to. Since v0.7 a failure several values raise alike is printed once, with that count and
+the first `target:`; failures that say different things are each reported. On the read side, the
+same per-value design is what keeps "this process exited while I was reading it" from failing the
+whole pipeline.
 
 **What is KUANG/11?**
 
@@ -177,16 +189,18 @@ Nothing narrows a mutation invisibly.
 
 **Can I customise the prompt / theme / colours?**
 
-Partly, as of v0.4. `theme.name` picks a theme the build ships (`ono`, `neon`) or one you write
-as `themes/<name>.toml` beside your config, and `prompt.vcs` turns the `git:<branch>` segment
-off. `prompt.path` is still recorded rather than read, so the *shape* of the path is not yours
-to choose yet. `NO_COLOR` works. See [Configuration](Configuration).
+Yes. `theme.name` picks a theme the build ships (`ono`, `neon`) or one you write as
+`themes/<name>.toml` beside your config, `prompt.vcs` turns the `git:<branch>` segment off, and
+`prompt.path` (`smart`, `full`, `name`) shapes the working directory, read since v0.7.
+`NO_COLOR` removes the colour and keeps the layout; `--plain` gives plain, line-oriented output.
+See [Configuration](Configuration) and [Output and Rendering](Output-and-Rendering).
 
 **Why is it so fast to start?**
 
 Nothing is eager: providers are built on first use, the command registry is a compile-time
-table, no plugin loads at startup, and history is not read until you reach for it. `ono -c true`
-returns in single-digit milliseconds, and the acceptance suite measures it rather than assuming.
+table, no plugin loads at startup, and history is not read until you reach for it. A cold start
+takes single-digit milliseconds — 7.48 ms median for v0.8.0 on the reference host — and every
+release is measured against the one before it ([Under the Hood](Under-the-Hood)).
 The one thing an *interactive* start does do is draw the spatial horizon — one `look`, bounded
 by `look`'s own budget, and never in a script. `spatial.startup_horizon = false` if you would
 rather it did not.

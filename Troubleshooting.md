@@ -1,7 +1,9 @@
 # Troubleshooting
 
-Symptom first, cause second, fix third. As of Ono 0.6.3 every declared command runs, so the
-surprises left are about depth and about a handful of known defects. See
+Symptom first, cause second, fix third. As of Ono 0.8.0 every declared command runs, so the
+surprises left are about depth, about a handful of known defects, and about refusals that are
+deliberate. Every error reads `ono: error: <code> <name> <message>`, followed by labelled lines
+such as `target:`, `caused by:` and `help:`. See
 [What Is Not Built Yet](What-Is-Not-Built-Yet) for the full map, and
 [Errors and Exit Codes](Errors-and-Exit-Codes) for every error by name.
 
@@ -38,9 +40,9 @@ the rate over a short window, ask for a sample; the command takes at least that 
 
 ```text
 local://~ > get process --sample 500ms | where cpu > 5 | select pid name cpu | take 3
-    PID  NAME           CPU
-   2329  gnome-shell  17.6%
-2471336  2.1.286       7.8%
+    PID  NAME            CPU
+   5796  gnome-shell    9.7%
+2634426  ono            7.7%
 ```
 
 Or follow it live: `watch process --every 2s | where kind == "changed" | where process.cpu > 10`.
@@ -54,7 +56,7 @@ Yes: endpoint fields resolve inside a predicate, and a port compares with an int
 
 ---
 
-**"`ono.selection/1 declares 'name' twice`"**
+**"``ono.selection/1 declares `name` twice``"**
 
 Two field paths in one `select` end in the same word — usually `name` and `user.name`. Rename
 one with a record literal:
@@ -65,10 +67,16 @@ get process | select pid name {user: user.name}
 
 ---
 
-**"`unknown field 'cpy' on Process`" before anything ran**
+**"``unknown field `cpy` on Process``" before anything ran**
 
 That is the point. Field names are checked against the declared schema before the producer
-starts. Read the suggestion; it is usually right.
+starts. Read the suggestion; it is usually right:
+
+```text
+local://~ > get process | where cpy > 1
+ono: error: Ono-Sendai-E0202 type.unknown_field unknown field `cpy` on Process
+  help: perhaps: cpu
+```
 
 ---
 
@@ -108,8 +116,9 @@ It should find every match — globs are resolved by the shell for native select
 that matches nothing is refused, and nothing reaches the command as a filename:
 
 ```text
-ono: Ono-Sendai-E0301 io.not_found no path matches `*.zzz`
-  quote the pattern to pass it through literally, or check the directory you are in. A pattern that matches nothing is refused rather than passed on as a filename (ADR-0019).
+local://~ > get file *.zzz
+ono: error: Ono-Sendai-E0301 io.not_found no path matches `*.zzz`
+  help: quote the pattern to pass it through literally, or check the directory you are in. A pattern that matches nothing is refused rather than passed on as a filename (ADR-0019).
 ```
 
 ---
@@ -122,9 +131,9 @@ stream ends, which on a `watch` without a `take` is never.
 
 ---
 
-**"`count needs input that ends`"**
+**"`` `count` requires finite input; the upstream is declared unbounded ``"**
 
-A bounded transform met an unbounded stream. `watch … | take 20 | count`. `measure` without
+`Ono-Sendai-E0801 stream.unbounded_operation`: a bounded transform met an unbounded stream. `watch … | take 20 | count`. `measure` without
 `--median` or `--percentiles` needs no bound: it answers after every value.
 
 ---
@@ -135,9 +144,20 @@ Since v0.6.3 a plain `measure` keeps constant state and reports `median` and `pe
 when asked: `… | measure memory --median`, or `--percentiles [90, 99]`. Asking holds the whole
 distribution again, inside `limits.materialize_items`.
 
+
 ---
 
-**`Ono-Sendai-E0201 type.mismatch … is declared `string`, and its value is a `list``**
+**`` Ono-Sendai-E2001 result.expired `` for `@-N`**
+
+The result history is bounded *(new in v0.7)*: a result leaves it when `limits.history_results`,
+`limits.history_bytes_total` or its age (`limits.history_result_age_ms`, one day by default) says
+so, and the metadata names which. A reference that no longer answers fails; nothing is run again
+to answer it. `E2002 result.not_retained` means there was no result that far back. Run the command
+again for its current answer, or keep the values you need with `let`. See
+[Errors and Exit Codes](Errors-and-Exit-Codes).
+---
+
+**`` Ono-Sendai-E0201 type.mismatch `--verb` of `get command` is declared `string`, and its value is a `list` ``**
 
 An evaluated argument — `(…)`, `[…]`, a `$variable` — has to fit the type its option or selector
 declares (since v0.6.3). Before, `get command --verb ["get"]` dropped the filter silently and
@@ -192,13 +212,44 @@ The safety net working. Nothing changed. Narrow the selection, or add `--confirm
 it. Scripts never get a prompt — they get this error instead, by design. The threshold is
 `set config safety.confirm.bulk_threshold = N`.
 
+
 ---
 
-**A wall of identical error lines**
+**`Ono-Sendai-E0701 safety.confirmation_required` from a plugin's command**
 
-An error inside a `where` predicate is reported once per value. Read the first line; the rest
-are the same. Errors on a *stream* — a process that exited mid-read, a directory you cannot
-enter — are per-value on purpose, and the stream keeps going.
+Since v0.6.5 a contributed command declared `risk: destructive` needs `--confirm` on every run —
+in a script, in a background job and at a terminal alike — exactly as a core command such as
+`protect` or `stop socket` does. The refusal comes before the package is loaded or sent anything,
+its help line names the spelling, and nothing prompts. The Kubernetes provider's
+`remove k8s-resource` is such a command, so even its default server dry run is written
+`remove k8s-resource --context prod --kind ConfigMap --name stale --confirm`. See
+[Plugins](Plugins-KUANG-11).
+
+---
+
+**`Ono-Sendai-E1807 recovery.coverage_insufficient` on a package plan**
+
+`--protection require` refuses every package plan: no first-party provider maps a package's files
+to a persistence domain, so a package change cannot be protected, and the help names the domains
+left uncovered. Plan it under the default policy and read what the plan says stays irreversible.
+See [Changing Things](Changing-Things).
+---
+
+**One error, and "`the same error for 296 more values`"**
+
+An error inside a `where` predicate is raised once per value. Since v0.7 a failure several values
+raise alike is printed once, with a line counting the others and the `target:` it first happened
+to; failures that say different things are each reported:
+
+```text
+local://~ > get process | where memory > 10s
+ono: error: Ono-Sendai-E0203 type.invalid_unit cannot compare bytesize and duration: incompatible units
+  the same error for 296 more values
+  target: ono.process/1 {pid: 1, started: 2026-12-05 15:18:54 +01:00}
+```
+
+Errors on a *stream* — a process that exited mid-read, a directory you cannot enter — are
+per-value on purpose, and the stream keeps going.
 
 ---
 
@@ -229,11 +280,39 @@ on the agent's host they run `add client-key sha256:… --label <name>`, which g
 and `set client-key sha256:… --allow <capability>` for one action at a time. There is no flag
 that skips this.
 
+
+---
+
+**`Ono-Sendai-E1203 remote.capability_denied … denied_because: read_not_granted`**
+
+Since v0.7.1 observation excludes file content and environment values: a client added with
+`add client-key` is refused `read file`, `tail file` and `get env` over the link, and is not
+offered `env` at all. The operator grants them by name, on the agent's host:
+
+```text
+set client-key sha256:… --allow file.read --allow env.read
+```
+
+`--allow` sets the exact list, so name every capability the client keeps in the same command.
+A narrower grant applies to the client's next connection. See
+[Remote Links](Remote-Links).
+
+---
+
+**`ono --agent --listen` exits at once, printing a configuration problem**
+
+Since v0.6.6 a listening agent reads `/etc/ono/config.ono`, then your `config.ono` (or the file
+`--config` or `ONO_CONFIG` names), then the `ONO_*` environment, as the shell does — and any
+problem in any layer, such as an unknown key, a file that does not parse or a value out of range,
+is printed and the agent exits before it opens a socket. A broken `/etc/ono/config.ono` stops
+every user's listener. Fix the line it names; `--no-config` before `--agent` reads no file and
+still applies `ONO_LIMITS_REMOTE_*`. The shell itself and `--agent` over stdio keep reporting and
+continuing.
 ---
 
 **My config file printed `there is no setting …` at startup**
 
-`set config` only accepts the settings the catalogue declares — `get config` lists all 70, and
+`set config` only accepts the settings the catalogue declares — `get config` lists all 84, and
 `get config spatial.` narrows to a prefix. An unknown key is E0202 at every startup and is
 ignored; `get config --problems` lists the same diagnostics. Remove the line. See
 [Configuration](Configuration) for which settings actually have an effect.
@@ -250,9 +329,11 @@ same for `watch host` with no hosts. A real object arrives as the next `added` e
 **`diff` reports a change I cannot find**
 
 Two fresh snapshots of the same thing compare equal — `get user | diff (get user)` is `[]`. What
-is left is objects whose schema identity does not actually distinguish them: two `none`-source
-filesystems with no uuid, or two mounts sharing a target (#167). They get matched against each other and reported `changed`. Read `left` and `right` in
-the JSON to see whether the difference is real.
+is left is objects whose identity key does not distinguish them: filesystems with no uuid key on
+`[uuid, source]`, so two tmpfs filesystems, or two `none`-source ones, are matched against each
+other and reported `changed`. `get filesystem` counts each superblock once since v0.6.4 (#167);
+`diff` over them still misfires. Read `left` and `right` in the JSON to see whether the
+difference is real.
 
 ---
 
@@ -264,11 +345,37 @@ clean session.
 
 ---
 
-**No colour**
+**No colour, or a plain look I did not ask for**
 
-`NO_COLOR` is set somewhere, or `TERM` is `dumb` or empty, or output is not a terminal. Colour
-is only ever emitted to a capable terminal.
+`NO_COLOR` is set somewhere (or `--no-color`), `--color=never`, or output is not a terminal. Since
+v0.7 `NO_COLOR` removes the colour and keeps the fitted layout. Plain, line-oriented output with
+nothing repainted in place comes from `--plain` or `render.tty = plain`. A dumb terminal — `TERM`
+set to `dumb`, `unknown` or empty, or no `TERM` at all — wins over every override: no colour, no
+cursor movement, ASCII and no completion. `inspect presentation` shows what the shell decided. See
+[Output and Rendering](Output-and-Rendering).
 
+
+---
+
+**The terminal is left in a strange state after a program**
+
+Since v0.7 Ono puts back the cursor, the keypad, and mouse and focus reporting before the next
+prompt. Where a program left more behind, `set terminal sane` *(new in v0.7)* restores the
+attributes the shell started with and, at a terminal that can be driven, the main screen,
+bracketed paste, autowrap, the character set, insert mode, reverse video and the scroll region.
+Where the terminal belongs to another process group it writes nothing and fails with `io.busy`.
+`stty sane` or `reset` from outside are the last resort.
+
+---
+
+**`ono deck` printed one line and started the normal shell**
+
+The Deck *(new in v0.8)* needs a real terminal of at least 60×16 with cursor addressing. Under
+`TERM=dumb` or an unknown `TERM`, with `--plain` or `render.tty = plain`, with output redirected or
+no terminal to read from, and inside another Deck, it says why — for example
+`the Deck needs a terminal of at least 60×16 (this one is …)` — and starts the normal shell.
+`deck.fallback = exit` ends with status 2 instead, for a script that has to know. The core build
+has no Deck. See [The Deck](The-Deck).
 ---
 
 **Tab does not complete a field name**
@@ -325,12 +432,12 @@ synchronises everywhere, `never` nowhere.
 **`Ono-Sendai-K11105 load.component_not_compiled`**
 
 A WebAssembly component package has no compiled artifact this shell can load: you placed it by
-hand, or upgraded to a shell with a different engine (every upgrade to v0.6.2, and every upgrade
-from v0.6.2 to v0.6.3, does this once).
+hand, or upgraded to a shell with a different wasmtime release. Upgrades to v0.6.2, v0.6.3,
+v0.6.4, v0.6.6 and v0.7.1 each do this once; v0.6.5, v0.7.0 and v0.8.0 keep the engine.
 The message ends with the exact command; run it:
 
 ```text
-run `kuang-compile /home/you/.config/ono/plugins/<package>/runtime/<component>.wasm`
+run `kuang-compile /home/operator/.config/ono/plugins/<package>/runtime/<component>.wasm`
 ```
 
 It is harmless to run twice. If the refusal says `untrusted`, a directory above the store is
@@ -348,8 +455,8 @@ for that program, or for that combination of options (`git log -3` is E0903: the
 
 ```text
 local://~ > ls /nonexistent | count
-ono: Ono-Sendai-E0911 adapter.required_for_structured_pipeline `count` is defined over objects, and no adapter can give `ls /nonexistent` structured output
-  `raw ls /nonexistent` runs the program as typed; `ls /nonexistent | from <format>` decodes its output yourself; `get command ls` lists what adapts it
+ono: error: Ono-Sendai-E0911 adapter.required_for_structured_pipeline `count` is defined over objects, and no adapter can give `ls /nonexistent` structured output
+  help: `raw ls /nonexistent` runs the program as typed; `ls /nonexistent | from <format>` decodes its output yourself; `get command ls` lists what adapts it
 ```
 
 `raw <program>` runs it as typed, bytes in and bytes out; `… | from json` (or `yaml`, `csv`)
@@ -361,11 +468,22 @@ decodes it yourself. See [External Command Adapters](External-Command-Adapters).
 
 You asked about a time and scope nothing observed. The message says what each source reaches.
 `start recorder` begins retaining history from now on; it cannot create history that nobody
-observed, and in 0.6.3 it retains Ono's own actions, not process or service state. See
-[Time and History](Time-and-History).
+observed, and in 0.8.0 it retains Ono's own actions — process and service state are outside it.
+See [Time and History](Time-and-History).
+
+```text
+local://~ > get process --at -2s | take 1
+ono: error: Ono-Sendai-E1302 temporal.not_recorded nothing recorded 2026-12-06 14:58:09 +01:00 for host:example
+  help: ono.session did not answer; ono.recorder did not answer (disabled)
+```
 
 **`changes --since …` printed nothing.** With the recorder off that is a known defect, and means
 *unknown*, never "nothing changed". Check `get recorder` first.
+
+**`changes` answers `Ono-Sendai-E1101 resource.item_limit`.** Since v0.6.6 a window of more than
+50,000 events is refused before it is decoded, with status 1; the metadata names the stage, the
+limit and the window. Narrow `--since`/`--until`, or name a target. `look --changes` over such a
+window reports its change section as `unknown` with the reason.
 
 ---
 
@@ -379,18 +497,18 @@ mutates. `now` returns; `present <program>` runs one program in the present with
 **`Ono-Sendai-E0104 resolve.not_in_build`**
 
 You are running the static core build, which leaves out the spatial, temporal, change, adapter,
-remote, graph, container, systemd and KUANG/11 tiers. The message names the tier. Install the
-full package for those commands (see [Install](Install)).
+remote, graph, container, systemd and KUANG/11 tiers, and the Deck. The message names the tier.
+Install the full package for those commands (see [Install](Install)).
 
 ---
 
 **`ono -c '…' | head` printed a panic about a broken pipe**
 
-A known defect of the builtins that print text, `help` among them (#282): when the reader has
-already gone, `ono -c 'help' | head -c0` panics writing to stdout and exits 101. A pipeline of
-native stages ends with 141 instead, and a closed *stderr* no longer panics anything (since
-v0.6.3). The output that reached `head` is correct. Redirect into a file first, or let the reader
-consume everything.
+In 0.8.0 `help` and the native pipelines finish quietly when the reader has gone —
+`ono -c 'help' | head -c0` ends with status 0 — and a closed *stderr* panics nothing (since
+v0.6.3). #282 stays open for the messages the plugin loader prints, which can still panic and exit
+101 when nobody reads them. The output that reached `head` is correct. Redirect into a file first,
+or let the reader consume everything.
 
 ---
 
