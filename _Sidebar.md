@@ -32,6 +32,7 @@
 - [External Command Adapters](External-Command-Adapters)
 - [Context and Navigation](Context-and-Navigation)
 - [Live Watching](Live-Watching)
+- [The Deck](The-Deck)
 - [Trace and the Graph](Trace-and-the-Graph)
 - [Remote Links](Remote-Links)
 - [Plugins (KUANG/11)](Plugins-KUANG-11)

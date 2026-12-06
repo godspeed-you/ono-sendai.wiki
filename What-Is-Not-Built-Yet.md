@@ -238,13 +238,12 @@ Run `explain` first, then the command as root, and read the row.
 
 ## Specified, not built
 
-The specifications for the next four tranches are written and checksummed in the repository's
-`docs/specs/`, and nothing of them ships in 0.6.3:
+The specifications for the next two tranches are written and checksummed in the repository's
+`docs/specs/`, and nothing of them ships in 0.8.0 (v0.7's rich terminal shipped in 0.7.0, v0.8's
+[Deck](The-Deck) in 0.8.0):
 
 | Spec | Subject | Tracked in |
 |---|---|---|
-| v0.7 | presentation consolidation and a rich TTY renderer | #225–#239 |
-| v0.8 | the Deck: a bounded workspace of composed views | #240–#253 |
 | v0.9 | live-view integration for long-running work | #254–#265 |
 | v0.10 | native AI assistance — `ask assistant`, model connection, the ChangePlan bridge | #266–#279 |
 
