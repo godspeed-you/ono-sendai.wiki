@@ -31,6 +31,45 @@ local · ~/work · 0 jobs · side: context          F1 Help  F2 Views  F6 Focus 
 - `[focus]` marks the part that receives your keys. A row marked `>` is only highlighted:
   highlighting runs nothing.
 
+## Live views
+
+*Since Ono 0.9.0 (draft, not released).* A live command keeps its execution in the Deck.
+
+```text
+watch process --every 1s &
+```
+
+```text
+Live view · LIVE · watch process --every 1s            │ Current location
+Source local · job #1 · by polling · updated 14:03:19  │ Runs on    this machine (local)
+     PID  NAME        CPU     MEMORY  USER             │ Directory  ~/work
+       1  systemd    0.0%  17.43 MiB  root             │
+    1420  postgres  12.0%  651.0 MiB  postgres         │
+  Rows 1–24 of 302 · in identity order · s: sort
+```
+
+- **The first line** says what the view is and its state: `LIVE` while values arrive, `BROWSING ·
+  +N updates · End: latest` while you look at older rows, `ENDED`, `CANCELLED` or `FAILED (exit
+  N): …` with the time it happened, and over a link `LINK LOST HH:MM:SS · continuity after that
+  unknown`.
+- **The second line** says where it comes from (`Source local`, or `Source NAME (link up)` /
+  `(link lost)`), which execution it is (`job #1`, or `foreground command · Ctrl-C stops it`), how
+  its values arrive (`by polling`, `by subscription`) and when the last one came.
+- **F6** gives the view the keys: PageUp/PageDown and Up/Down browse — the source runs on — and
+  End returns to the latest without running anything again. `s` sorts by the next field; rows move
+  at most once a second. A highlighted row follows its object, not its row number.
+- **Another command replaces the view; the job runs on.** The jobs side view (F2 until *Jobs*, F6,
+  Enter) shows it again, the same job with the same rows.
+- **A view keeps a bounded history** to scroll back — `deck.live.max_records` (10,000) and
+  `deck.live.max_bytes` (16 MiB) — and says where it let older records go: `--- older records were
+  not kept by this view (N let go) ---`. That is the view's own limit, never a gap in the source; a
+  real gap the source reports is shown in its own words.
+- **A program handed the terminal** (`vim`, `less`) gets it whole; the live job runs on and the
+  Deck draws again when the program ends.
+
+The guide in the repository, `docs/guides/deck.md` ("Live views"), has every example and the
+troubleshooting entries.
+
 ## Keys
 
 | Keys | What they do |

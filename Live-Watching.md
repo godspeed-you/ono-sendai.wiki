@@ -220,6 +220,19 @@ Overflow has named policies, each one stated:
 - where a provider cannot be blocked, the oldest are dropped **and the drop is reported** on the
   error channel. A gap you know about is recoverable; one you do not is not.
 
+## In the Deck *(v0.9, draft)*
+
+In `ono deck` the same watch is a live view bound to its execution: it can be browsed while it runs,
+replaced by another result and shown again from the jobs side view without running twice. See
+[The Deck](The-Deck#live-views).
+
+## Over a link *(v0.9, draft)*
+
+A `watch` over a link whose agent cannot subscribe to the target — `watch process` — polls through
+the link, as it does locally. If the link is lost, the watch ends with an error that names the link
+and a non-zero status: what the remote source did after that is unknown, and Ono does not report it
+as an ending.
+
 ## Backgrounding
 
 ```text

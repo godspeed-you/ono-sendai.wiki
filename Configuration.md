@@ -218,12 +218,15 @@ Eight keys, all read. The behaviour behind them, and the four flags that spell `
 | `history.exclude_sensitive_results` | bool | false | whether a result holding a secret the history policy names is left out of retention entirely (then `@-N` fails `result.not_retained`); by default it is kept with the secret `<redacted>` |
 | `history.strict_durability` | bool | false | whether a command history that cannot be opened or written ends the interactive shell with status 74; by default it warns and the shell goes on |
 
-### The Deck *(v0.8)*
+### The Deck *(v0.8; live views v0.9, draft)*
 
 | Key | Type | Default | What it decides |
 |---|---|---|---|
 | `deck.fallback` | `shell` \| `exit` | `shell` | what `ono deck` does where the Deck cannot start — output redirected, a dumb `TERM`, `render.tty = plain`, a terminal smaller than 60×16, a Deck already running: `shell` continues as the normal shell after one line saying why, `exit` ends with status 2 |
 | `deck.auxiliary` | `context` \| `history` \| `help` \| `jobs` \| `provenance` \| `none` | `context` | the side view the Deck opens with; F2 or Alt-V switches it while the Deck runs |
+| `deck.live.max_records` | integer, 10–100,000 | `10000` | how many records a live append view keeps for scrolling back; with `max_bytes`, the first reached wins |
+| `deck.live.max_bytes` | size, 64 KiB–256 MiB | `16MiB` | how many bytes, estimated, it keeps |
+| `deck.live.max_fps` | integer, 1–60 | `30` | how many frames a second a live view is drawn at most; half while the Deck is not focused |
 
 See [The Deck](The-Deck).
 

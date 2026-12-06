@@ -22,6 +22,19 @@ and the next stage gets the objects, not the pixels.
 
 ---
 
+## New in v0.9 — live views in the Deck *(draft, not released)*
+
+A live command in the Deck — `watch process`, `tail file`, `map --live` — is shown bound to the
+execution that produces it: a backgrounded `watch process --every 1s &` becomes the view and the
+command line stays free; another result can replace it while the job runs on, and the jobs side
+view shows it again without running it twice. You can scroll back while values keep arriving and
+press End to return to the latest; a table keeps your selection on the same object, and says so when
+that object is gone. The view says what it knows: `LIVE`, `BROWSING`, `ENDED`, `CANCELLED`,
+`FAILED`, and over a link `LINK LOST … continuity after that unknown`. What it keeps for scrolling
+back is bounded (10,000 records / 16 MiB by default) and redacted like the history. Outside the Deck
+nothing changes, except that a remote `watch` whose link is lost now ends with an error. See
+[The Deck](The-Deck#live-views).
+
 ## New in v0.8 — the Deck
 
 `ono deck` opens an optional full-screen workspace that keeps three things on one screen: the
