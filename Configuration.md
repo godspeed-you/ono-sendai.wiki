@@ -218,7 +218,7 @@ Eight keys, all read. The behaviour behind them, and the four flags that spell `
 | `history.exclude_sensitive_results` | bool | false | whether a result holding a secret the history policy names is left out of retention entirely (then `@-N` fails `result.not_retained`); by default it is kept with the secret `<redacted>` |
 | `history.strict_durability` | bool | false | whether a command history that cannot be opened or written ends the interactive shell with status 74; by default it warns and the shell goes on |
 
-### The Deck *(v0.8; live views v0.9, draft)*
+### The Deck *(v0.8; live views v0.9)*
 
 | Key | Type | Default | What it decides |
 |---|---|---|---|

@@ -22,7 +22,7 @@ and the next stage gets the objects, not the pixels.
 
 ---
 
-## New in v0.9 — live views in the Deck *(draft, not released)*
+## New in v0.9 — live views in the Deck
 
 A live command in the Deck — `watch process`, `tail file`, `map --live` — is shown bound to the
 execution that produces it: a backgrounded `watch process --every 1s &` becomes the view and the
@@ -299,7 +299,7 @@ runtime is called KUANG/11, and yes, the naming is entirely on purpose. See
 [Under the Hood](Under-the-Hood) if you want the project's own documents — the specifications,
 nearly a thousand architecture decision records, and the gate that has to go green.*
 
-**Version documented here:** **v0.8.0**, released on 2026-12-06 — `ono --version` answers
-`ono 0.8.0`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
+**Version documented here:** **v0.9.0**, released on 2026-12-07 — `ono --version` answers
+`ono 0.9.0`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
 and aarch64 attached to it; see [Install](Install). Linux only. Every page describes the product
-as of Ono 0.8.0.
+as of Ono 0.9.0.

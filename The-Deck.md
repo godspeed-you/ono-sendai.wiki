@@ -33,7 +33,7 @@ local · ~/work · 0 jobs · side: context          F1 Help  F2 Views  F6 Focus 
 
 ## Live views
 
-*Since Ono 0.9.0 (draft, not released).* A live command keeps its execution in the Deck.
+*Since Ono 0.9.0.* A live command keeps its execution in the Deck.
 
 ```text
 watch process --every 1s &
