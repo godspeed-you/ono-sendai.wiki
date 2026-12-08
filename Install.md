@@ -6,8 +6,8 @@ systems.
 
 ## Option 1: install the package
 
-The [v0.9.0 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.9.0), released on
-2026-12-07, ships a
+The [v0.9.1 release](https://github.com/godspeed-you/ono-sendai/releases/tag/v0.9.1), released on
+2026-12-08, ships a
 `.deb` and an `.rpm` for x86_64 and aarch64 as release assets, built by CI on native runners for
 each architecture (`.github/workflows/release.yml`: `ubuntu-24.04` and `ubuntu-24.04-arm`) and
 installed into fresh Debian and Fedora containers on both architectures — as root, and as an
@@ -17,9 +17,9 @@ and RHEL 9 and their relatives.
 
 ```bash
 # Debian, Ubuntu and relatives
-sudo apt install ./ono_0.9.0_amd64.deb          # or ono_0.9.0_arm64.deb
+sudo apt install ./ono_0.9.1_amd64.deb          # or ono_0.9.1_arm64.deb
 # Fedora, RHEL and relatives
-sudo dnf install ./ono-0.9.0-1.x86_64.rpm       # or ono-0.9.0-1.aarch64.rpm
+sudo dnf install ./ono-0.9.1-1.x86_64.rpm       # or ono-0.9.1-1.aarch64.rpm
 ```
 
 The package installs `/usr/bin/ono` and, beside it, `/usr/bin/kuang-compile` — the tool
@@ -43,7 +43,7 @@ Fedora.
 Check it landed:
 
 ```bash
-ono --version      # ono 0.9.0
+ono --version      # ono 0.9.1
 ono -c 'get process | count'
 ```
 
@@ -59,7 +59,7 @@ takes four commands, and none of them needs an account with anyone.
 **Download the artifact you want, and the files beside it:**
 
 ```bash
-VERSION=0.9.0; ARCH=amd64
+VERSION=0.9.1; ARCH=amd64
 BASE=https://github.com/godspeed-you/ono-sendai/releases/download/v$VERSION
 curl -fLO $BASE/ono_${VERSION}_${ARCH}.deb
 curl -fLO $BASE/SHA256SUMS
@@ -161,7 +161,7 @@ Build `kuang-compile` even if you have no plugin in mind: without it on your `PA
 The workspace is 48 crates, so the first build is a decent coffee. Incremental builds after
 that are quick.
 
-`main` holds the last released state, v0.9.0 (most pages of this wiki were written for v0.6.3);
+`main` holds the last released state, v0.9.1 (most pages of this wiki were written for v0.6.3);
 `implementation` is where work happens and may be ahead of it. Both answer `ono --version` with
 the workspace version.
 
@@ -193,7 +193,7 @@ machine. Each packaged binary is held to the size budget of its target triple, a
 byte-reproducible:
 
 ```bash
-scripts/package.sh                                   # dist/ono_0.9.0_amd64.deb, dist/ono-0.9.0-1.x86_64.rpm
+scripts/package.sh                                   # dist/ono_0.9.1_amd64.deb, dist/ono-0.9.1-1.x86_64.rpm
 scripts/package-check.sh                             # install and run them in fresh Debian and Fedora containers
 scripts/package.sh --target aarch64-unknown-linux-gnu    # cross-build the arm64/aarch64 pair
 ```
@@ -301,6 +301,19 @@ file is append-only JSON Lines that older and newer builds both read. A package 
 `/etc/shells` entry in place (ADR-0122), so a login shell survives it. The full guide is
 [`docs/MIGRATION.md`](https://github.com/godspeed-you/ono-sendai/blob/main/docs/MIGRATION.md) in
 the repository; the short version, newest first:
+
+### To v0.9.1 — a security release: some plugin connections now ask once, and old wide grants are retired
+
+Upgrade at once if you run KUANG/11 packages you did not write, above all `wasm-component` ones
+(MIGRATION §21, [security advisories](https://github.com/godspeed-you/ono-sendai/security/advisories)).
+A permission whose scope a package derives at run time — the Kubernetes provider's
+`cluster-access`, for example — is no longer granted at install: the first use asks for the exact
+host and port, and a script is refused with the `set permission … --scope hosts=… --scope ports=…`
+line to run once. Grants an earlier release stored for such a permission without a value are
+retired the first time the new shell reads them; restart open `ono` sessions after upgrading. A
+`network.connect` grant must name both `hosts` and `ports` (`ports=*` is every port), host entries
+match as written (`*.example.com` now reaches subdomains, a trailing `*` matches nothing), and a
+granted name no longer reaches loopback or link-local addresses unless the grant names them.
 
 ### To v0.9.0 — nothing to do; a lost link now ends a remote `watch` with an error
 

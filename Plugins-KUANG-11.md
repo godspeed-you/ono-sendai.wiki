@@ -650,6 +650,16 @@ of `*?[]{}` is refused with `permission.required` without a prompt. Grants an ea
 stored with `always` keep their values as they were: review `get capability --plugin <id>` for
 entries with pattern characters and revoke what is wider than you meant.
 
+**A permission the package derives at run time is decided at its use** *(v0.9.1, ADR-1483 …
+ADR-1486)*. When a manifest declares a scope `runtime-derived` — a cluster endpoint read from a
+kubeconfig — an install or a profile grants nothing for it: the first call asks for the exact host
+and port (or program), a script is refused with the exact `set permission … --scope` line, and
+`set permission … --decision allow` without a concrete `--scope` is refused (K11308). A scoped
+`network.connect` grant reaches only the hosts *and* ports it names, and the broker resolves a
+granted name once and connects only to an address it decided: a name reaches every address but
+loopback, unspecified, link-local, multicast and broadcast ones, which a grant reaches by naming
+them (`localhost` for loopback). `get audit` names the address a connection went to.
+
 **Upgrades re-consent only for the delta.** A new version that asks for the same permissions is
 an update; one that adds a permission or widens a scope shows exactly that, and a script that did
 not name the widening is refused with it in the message.

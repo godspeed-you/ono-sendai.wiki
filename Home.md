@@ -299,7 +299,7 @@ runtime is called KUANG/11, and yes, the naming is entirely on purpose. See
 [Under the Hood](Under-the-Hood) if you want the project's own documents — the specifications,
 nearly a thousand architecture decision records, and the gate that has to go green.*
 
-**Version documented here:** **v0.9.0**, released on 2026-12-07 — `ono --version` answers
-`ono 0.9.0`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
+**Version documented here:** **v0.9.1**, released on 2026-12-08 — `ono --version` answers
+`ono 0.9.1`. It is the latest tagged release, with installable `.deb`/`.rpm` packages for x86_64
 and aarch64 attached to it; see [Install](Install). Linux only. Every page describes the product
-as of Ono 0.9.0.
+as of Ono 0.9.1.
